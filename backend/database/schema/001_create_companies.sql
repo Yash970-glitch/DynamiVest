@@ -1,29 +1,35 @@
 CREATE TABLE companies (
-    company_id BIGSERIAL PRIMARY KEY,
+    company_id SERIAL PRIMARY KEY,
 
-    symbol VARCHAR(20) NOT NULL UNIQUE,
-    isin VARCHAR(20) NOT NULL UNIQUE,
-
+    -- Company Information
+    symbol VARCHAR(30) NOT NULL UNIQUE,
     company_name VARCHAR(255) NOT NULL,
-    short_name VARCHAR(100) NOT NULL,
 
-    sector_id BIGINT NOT NULL,
-    industry_id BIGINT NOT NULL,
+    -- Exchange Codes
+    nse_code VARCHAR(30),
+    bse_code VARCHAR(30),
 
-    exchange VARCHAR(10) NOT NULL,
+    -- Classification
+    sector_id INTEGER REFERENCES sectors(sector_id),
+    industry_id INTEGER REFERENCES industries(industry_id),
 
-    listing_date DATE,
+    macro_sector VARCHAR(255),
+    sub_industry VARCHAR(255),
 
-    face_value NUMERIC(10,2),
+    -- Market Information
+    market_cap NUMERIC(20,2),
 
-    currency VARCHAR(10) NOT NULL DEFAULT 'INR',
+    exchange VARCHAR(20) DEFAULT 'NSE',
+    currency VARCHAR(10) DEFAULT 'INR',
 
-    website VARCHAR(255),
-
+    -- Company Details
+    website TEXT,
     company_description TEXT,
 
-    data_provider_id BIGINT NOT NULL,
+    -- Data Source
+    data_provider_id INTEGER REFERENCES data_providers(provider_id),
 
+    -- Audit
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

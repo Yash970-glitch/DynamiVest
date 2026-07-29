@@ -1,15 +1,14 @@
 CREATE TABLE industries (
-    industry_id BIGSERIAL PRIMARY KEY,
+    industry_id SERIAL PRIMARY KEY,
 
-    sector_id BIGINT NOT NULL,
+    sector_id INTEGER REFERENCES sectors(sector_id),
 
-    industry_name VARCHAR(100) NOT NULL,
-    industry_code VARCHAR(30) UNIQUE,
+    industry_name VARCHAR(255) NOT NULL,
 
-    description TEXT,
-
-    data_provider_id BIGINT NOT NULL,
+    data_provider_id INTEGER REFERENCES data_providers(provider_id),
 
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    UNIQUE (sector_id, industry_name)
 );

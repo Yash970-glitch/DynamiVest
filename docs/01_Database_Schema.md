@@ -59,6 +59,84 @@ The schema should support:
 
 without requiring major redesign.
 
+# Table Documentation
+ 
+## companies
+### Purpose
+
+Stores permanent company reference information.
+
+### Used By
+
+- Data Collection Layer
+- Fundamental Agent
+- Technical Agent
+- Portfolio Agent
+- News Agent
+
+### Columns
+
+| Column | Type | Description |
+|---------|------|-------------|
+| company_id | BIGSERIAL | Primary Key |
+| symbol | VARCHAR(20) | Trading Symbol |
+| isin | VARCHAR(20) | ISIN |
+| company_name | VARCHAR(255) | Official Name |
+| short_name | VARCHAR(100) | Display Name |
+| sector_id | BIGINT | FK → sectors |
+| industry_id | BIGINT | FK → industries |
+| exchange | VARCHAR(10) | NSE/BSE |
+| listing_date | DATE | Listing Date |
+| face_value | NUMERIC(10,2) | Face Value |
+| currency | VARCHAR(10) | Currency |
+| website | VARCHAR(255) | Official Website |
+| company_description | TEXT | Business Description |
+| data_provider_id | BIGINT | FK → data_providers |
+| created_at | TIMESTAMP | Created Timestamp |
+| updated_at | TIMESTAMP | Updated Timestamp |
+
+### Relationships
+
+- sectors
+- industries
+- data_providers
+
+### Notes
+
+Stores only static company reference data.
+
+## sectors
+### Purpose
+
+Stores the list of business sectors used by DynamiVest.
+
+### Used By
+
+- Companies Table
+- Fundamental Agent
+- Portfolio Agent
+- Sector Rotation Agent
+- Screening Engine
+
+### Columns
+
+| Column | Type | Description |
+|---------|------|-------------|
+| sector_id | BIGSERIAL | Primary Key |
+| sector_name | VARCHAR(100) | Sector Name |
+| sector_code | VARCHAR(30) | Sector Code |
+| description | TEXT | Description |
+| data_provider_id | BIGINT | FK → data_providers |
+| created_at | TIMESTAMP | Created Timestamp |
+| updated_at | TIMESTAMP | Updated Timestamp |
+
+### Relationships
+
+One sector → Many companies
+
+### Notes
+
+Stores only static sector reference information.
 ---------------------------------------------------------------------------------------
 
 # 3. Logical Database Architecture
@@ -198,6 +276,23 @@ updated_at
 
 ---------------------------------------------------------------------------------------
 
-Soft Delete
+# Database Development Status
 
-Not included in Version 1.0.
+| Table | Status |
+|--------|--------|
+| companies | Completed |
+| sectors |  Pending |
+| industries |  Pending |
+| peer_mapping |  Pending |
+| data_providers |  Pending |
+
+
+# Rule 6: Every Table Must Answer Five Questions
+
+Before we freeze any future table, we will answer:
+
+Why does this table exist?
+Who writes to this table?
+Who reads from this table?
+What should never be stored here?
+How often does the data change?

@@ -1,12 +1,9 @@
 CREATE TABLE sectors (
-    sector_id BIGSERIAL PRIMARY KEY,
+    sector_id SERIAL PRIMARY KEY,
 
-    sector_name VARCHAR(100) NOT NULL UNIQUE,
-    sector_code VARCHAR(30) UNIQUE,
+    sector_name VARCHAR(255) NOT NULL UNIQUE,
 
-    description TEXT,
-
-    data_provider_id BIGINT NOT NULL,
+    data_provider_id INTEGER REFERENCES data_providers(provider_id),
 
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
