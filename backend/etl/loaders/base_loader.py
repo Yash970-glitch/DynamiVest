@@ -90,6 +90,25 @@ class BaseLoader:
 
         return row[0]
 
+    def get_company_id(self, symbol):
+        """
+        Return company_id from company symbol.
+        """
+
+        row = self.fetch_one(
+            """
+            SELECT company_id
+            FROM companies
+            WHERE symbol = %s;
+            """,
+            (symbol,),
+        )
+
+        if row is None:
+            raise ValueError(f"Company '{symbol}' not found.")
+
+        return row[0]
+        
     def get_or_create(
         self,
         table,
