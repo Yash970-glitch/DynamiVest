@@ -7,4 +7,4 @@ client = FinEdgeClient(FINEDGE_API_KEY)
 
 company = CompanyAPI(client)
 
-print(company.get_company_profile("ITC"))
+print(company.get_company_profile("TCS"))

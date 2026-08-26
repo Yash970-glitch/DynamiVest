@@ -13,10 +13,10 @@ def main():
 
     pipeline = CompanyPipeline(company_api)
 
-    data = pipeline.run("ITC")
+    data = pipeline.run("TCS")
 
     print(data)
-    profile = company_api.get_company_profile("ITC")
+    profile = company_api.get_company_profile("TCS")
     print(profile)
 
 if __name__ == "__main__":

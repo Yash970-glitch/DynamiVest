@@ -20,8 +20,6 @@ class Transformer:
             "macro_sector": data.get("macro_sector"),
             "sub_industry": data.get("sub_industry"),
 
-            "market_cap": data.get("market_cap"),
-
             "exchange": "NSE",
             "currency": "INR",
 

@@ -42,7 +42,6 @@ class CompanyLoader(BaseLoader):
                 industry_id,
                 macro_sector,
                 sub_industry,
-                market_cap,
                 exchange,
                 currency,
                 website,
@@ -51,7 +50,7 @@ class CompanyLoader(BaseLoader):
             )
             VALUES
             (
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
             )
             ON CONFLICT(symbol)
             DO UPDATE SET
@@ -62,7 +61,6 @@ class CompanyLoader(BaseLoader):
                 industry_id = EXCLUDED.industry_id,
                 macro_sector = EXCLUDED.macro_sector,
                 sub_industry = EXCLUDED.sub_industry,
-                market_cap = EXCLUDED.market_cap,
                 exchange = EXCLUDED.exchange,
                 currency = EXCLUDED.currency,
                 website = EXCLUDED.website,
@@ -78,7 +76,6 @@ class CompanyLoader(BaseLoader):
                 industry_id,
                 company["macro_sector"],
                 company["sub_industry"],
-                company["market_cap"],
                 company["exchange"],
                 company["currency"],
                 company["website"],

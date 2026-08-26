@@ -17,7 +17,6 @@ CREATE TABLE companies (
     sub_industry VARCHAR(255),
 
     -- Market Information
-    market_cap NUMERIC(20,2),
 
     exchange VARCHAR(20) DEFAULT 'NSE',
     currency VARCHAR(10) DEFAULT 'INR',
