@@ -21,4 +21,4 @@ data/
 
 # macOS
 .DS_Store
-EOF
+EOF.env
