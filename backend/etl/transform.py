@@ -4,7 +4,27 @@ Generic ETL Transformer
 
 
 class Transformer:
+    @staticmethod
+    def _to_date(value):
+        """
+        Convert FinEdge date values such as 20260331
+        into a PostgreSQL-compatible date string.
+        """
 
+        if value is None:
+            return None
+
+        value = str(value)
+
+        if len(value) == 8 and value.isdigit():
+            return (
+                f"{value[:4]}-"
+                f"{value[4:6]}-"
+                f"{value[6:8]}"
+            )
+
+        return value
+        
     def transform_company(self, data):
 
         return {
@@ -26,3 +46,127 @@ class Transformer:
             "website": data.get("website"),
             "company_description": data.get("description"),
         }
+
+    def transform_income_statement(self, data):
+        return {
+            "period_start": self._to_date(data.get("period_start")),
+            "period_end": self._to_date(data.get("period_end")),
+            "result_date": self._to_date(data.get("result_date")),
+
+            "revenue_from_operations": data.get("revenueFromOperations") or data.get("revenue_from_operations"),
+            "other_revenue_from_operations": data.get("otherRevenueFromOperations") or data.get("other_revenue_from_operations"),
+            "other_income": data.get("otherIncome") or data.get("other_income"),
+            "total_income": data.get("income") or data.get("total_income"),
+            "total_expenses": data.get("expenses") or data.get("total_expenses"),
+
+            "cost_of_materials_consumed": data.get("costOfMaterialsConsumed") or data.get("cost_of_materials_consumed"),
+            "purchases_of_stock_in_trade": data.get("purchasesOfStockInTrade") or data.get("purchases_of_stock_in_trade"),
+            "changes_in_inventories": data.get("changesInInventories") or data.get("changes_in_inventories"),
+            "employee_benefit_expense": data.get("employeeBenefitExpense") or data.get("employee_benefit_expense"),
+            "depreciation_and_amortisation": data.get("depreciationAndAmortisation") or data.get("depreciation_and_amortisation"),
+            "finance_costs": data.get("financeCosts") or data.get("finance_costs"),
+            "other_expenses": data.get("otherExpenses") or data.get("other_expenses"),
+
+            "profit_before_tax": data.get("profitBeforeTax") or data.get("profit_before_tax"),
+            "current_tax": data.get("currentTax") or data.get("current_tax"),
+            "deferred_tax": data.get("deferredTax") or data.get("deferred_tax"),
+            "tax_expense": data.get("taxExpense") or data.get("tax_expense"),
+
+            "exceptional_items_before_tax": data.get("exceptionalItemsBeforeTax") or data.get("exceptional_items_before_tax"),
+            "extraordinary_items": data.get("extraordinaryItems") or data.get("extraordinary_items"),
+
+            "diluted_outstanding_shares": data.get("dilutedOutstandingShares") or data.get("diluted_outstanding_shares"),
+            "eps": data.get("eps"),
+
+            "other_comprehensive_income_net_of_taxes": data.get("otherComprehensiveIncomeNetOfTaxes") or data.get("other_comprehensive_income_net_of_taxes"),
+            "non_controlling_interests": data.get("nonControllingInterests") or data.get("non_controlling_interests"),
+        }
+
+    def transform_balance_sheet(self, data):
+        return {
+            "period_start": self._to_date(data.get("period_start")),
+            "period_end": self._to_date(data.get("period_end")),
+            "result_date": self._to_date(data.get("result_date")),
+
+            "total_assets": data.get("assets") or data.get("total_assets"),
+            "current_assets": data.get("currentAssets") or data.get("current_assets"),
+            "noncurrent_assets": data.get("noncurrentAssets") or data.get("noncurrent_assets"),
+
+            "cash_and_cash_equivalents": data.get("cashAndCashEquivalents") or data.get("cash_and_cash_equivalents"),
+            "other_bank_balances": data.get("otherBankBalances") or data.get("other_bank_balances"),
+
+            "current_investments": data.get("currentInvestments") or data.get("current_investments"),
+            "noncurrent_investments": data.get("noncurrentInvestments") or data.get("noncurrent_investments"),
+
+            "current_financial_assets": data.get("currentFinancialAssets") or data.get("current_financial_assets"),
+            "noncurrent_financial_assets": data.get("noncurrentFinancialAssets") or data.get("noncurrent_financial_assets"),
+
+            "trade_receivables_current": data.get("tradeReceivablesCurrent") or data.get("trade_receivables_current"),
+            "trade_receivables_noncurrent": data.get("tradeReceivablesNoncurrent") or data.get("trade_receivables_noncurrent"),
+
+            "inventories": data.get("inventories"),
+            "property_plant_equipment": data.get("propertyPlantAndEquipment") or data.get("property_plant_equipment"),
+            "capital_work_in_progress": data.get("capitalWorkInProgress") or data.get("capital_work_in_progress"),
+            "intangible_assets": data.get("otherIntangibleAssets") or data.get("intangible_assets"),
+
+            "total_liabilities": data.get("liabilities") or data.get("total_liabilities"),
+            "current_liabilities": data.get("currentLiabilities") or data.get("current_liabilities"),
+            "noncurrent_liabilities": data.get("noncurrentLiabilities") or data.get("noncurrent_liabilities"),
+
+            "trade_payables_current": data.get("tradePayablesCurrent") or data.get("trade_payables_current"),
+            "trade_payables_noncurrent": data.get("tradePayablesNoncurrent") or data.get("trade_payables_noncurrent"),
+
+            "current_financial_liabilities": data.get("currentFinancialLiabilities") or data.get("current_financial_liabilities"),
+            "noncurrent_financial_liabilities": data.get("noncurrentFinancialLiabilities") or data.get("noncurrent_financial_liabilities"),
+
+            "borrowings_current": data.get("borrowingsCurrent") or data.get("borrowings_current"),
+            "borrowings_noncurrent": data.get("borrowingsNoncurrent") or data.get("borrowings_noncurrent"),
+
+            "current_tax_liabilities": data.get("currentTaxLiabilities") or data.get("current_tax_liabilities"),
+            "provisions_current": data.get("provisionsCurrent") or data.get("provisions_current"),
+            "provisions_noncurrent": data.get("provisionsNoncurrent") or data.get("provisions_noncurrent"),
+
+            "other_current_liabilities": data.get("otherCurrentLiabilities") or data.get("other_current_liabilities"),
+            "other_noncurrent_liabilities": data.get("otherNoncurrentLiabilities") or data.get("other_noncurrent_liabilities"),
+
+            "total_equity": data.get("totalEquity") or data.get("total_equity"),
+            "equity_capital": data.get("equityCapital") or data.get("equity_capital"),
+            "reserves": data.get("reserves"),
+
+            "deferred_tax_assets_net": data.get("deferredTaxAssetsNet") or data.get("deferred_tax_assets_net"),
+            "deferred_tax_liabilities_net": data.get("deferredTaxLiabilitiesNet") or data.get("deferred_tax_liabilities_net"),
+        }
+
+    def transform_cash_flow(self, data):
+        return {
+            "period_start": self._to_date(data.get("period_start")),
+            "period_end": self._to_date(data.get("period_end")),
+            "result_date": self._to_date(data.get("result_date")),
+
+            "cash_flows_from_operating_activities": data.get("cashFlowsFromOperatingActivities") or data.get("cash_flows_from_operating_activities"),
+            "adjustments_for_working_capital_change": data.get("adjustmentsForWorkingCapitalChange") or data.get("adjustments_for_working_capital_change"),
+            "income_taxes_paid_operating": data.get("incomeTaxesPaidOrRefundClassifiedAsOperating") or data.get("income_taxes_paid_operating"),
+            "interest_paid_operating": data.get("interestPaidClassifiedAsOperating") or data.get("interest_paid_operating"),
+            "interest_received_operating": data.get("interestReceivedClassifiedAsOperating") or data.get("interest_received_operating"),
+
+            "cash_flows_from_investing_activities": data.get("cashFlowsFromInvestingActivities") or data.get("cash_flows_from_investing_activities"),
+            "purchase_of_ppe": data.get("purchaseOfPPEClassifiedAsInvesting") or data.get("purchase_of_ppe"),
+            "purchase_of_intangible_assets": data.get("purchaseOfIntangibleAssetsClassifiedAsInvesting") or data.get("purchase_of_intangible_assets"),
+            "purchase_of_fixed_intangible_assets": data.get("purchaseOfFixed&IntangibleAssets") or data.get("purchase_of_fixed_intangible_assets"),
+            "sale_of_fixed_intangible_assets": data.get("saleOfFixed&IntangibleAssets") or data.get("sale_of_fixed_intangible_assets"),
+            "dividends_received_investing": data.get("dividendsReceivedClassifiedAsInvesting") or data.get("dividends_received_investing"),
+            "interest_received_investing": data.get("interestReceivedClassifiedAsInvesting") or data.get("interest_received_investing"),
+            "obtaining_control_of_subsidiaries": data.get("obtainingControlOfSubsidiariesClassifiedAsInvesting") or data.get("obtaining_control_of_subsidiaries"),
+            "losing_control_of_subsidiaries": data.get("losingControlOfSubsidiariesClassifiedAsInvesting") or data.get("losing_control_of_subsidiaries"),
+            "other_investing_cash_flows": data.get("otherInflowsOutflowsOfCashClassifiedAsInvesting") or data.get("other_investing_cash_flows"),
+
+            "cash_flows_from_financing_activities": data.get("cashFlowsFromFinancingActivities") or data.get("cash_flows_from_financing_activities"),
+            "dividends_paid_financing": data.get("dividendsPaidClassifiedAsFinancing") or data.get("dividends_paid_financing"),
+            "repayments_of_borrowings": data.get("repaymentsOfBorrowingsClassifiedAsFinancing") or data.get("repayments_of_borrowings"),
+            "proceeds_from_borrowings": data.get("proceedsFromBorrowingsClassifiedAsFinancing") or data.get("proceeds_from_borrowings"),
+
+            "foreign_exchange_effects": data.get("foreignExchangeEffects ") or data.get("foreignExchangeEffects") or data.get("foreign_exchange_effects"),
+            "net_cash_flow": data.get("netCashFlow") or data.get("net_cash_flow"),
+        }
+
+        

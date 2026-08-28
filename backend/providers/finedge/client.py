@@ -24,20 +24,28 @@ class FinEdgeClient:
             "Accept": "application/json"
         })
 
-    def get(self, endpoint: str, params: dict | None = None):
+    def get(self, endpoint: str, params: dict | None = None, max_retries: int = 3):
 
         if params is None:
             params = {}
 
-        # Add API token automatically
         params["token"] = self.api_key
 
-        response = self.session.get(
-            url=f"{self.base_url}{endpoint}",
-            params=params,
-            timeout=REQUEST_TIMEOUT,
-        )
+        url = f"{self.base_url}{endpoint}"
 
-        response.raise_for_status()
+        for attempt in range(1, max_retries + 1):
+            response = self.session.get(
+                url=url,
+                params=params,
+                timeout=REQUEST_TIMEOUT,
+            )
 
-        return response.json()
+            if response.status_code == 429:
+                import time
+                retry_after = int(response.headers.get("Retry-After", 2 * attempt))
+                print(f"  ⚠️ Rate limit hit (429). Retrying in {retry_after}s (Attempt {attempt}/{max_retries})...")
+                time.sleep(retry_after)
+                continue
+
+            response.raise_for_status()
+            return response.json()

@@ -12,7 +12,7 @@ def main():
     data = financial_api.get_financial_statements(
         symbol="TCS",
         statement_type="s",
-        statement_code="cf",
+        statement_code="bs",
         period="annual",
     )
 

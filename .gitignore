@@ -1,7 +1,7 @@
-cat > .gitignore <<'EOF'
 # Environment / secrets
 .env
 .env.*
+!.env.example
 
 # Python
 __pycache__/
@@ -21,4 +21,4 @@ data/
 
 # macOS
 .DS_Store
-EOF.env
+
