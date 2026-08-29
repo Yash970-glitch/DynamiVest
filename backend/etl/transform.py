@@ -271,4 +271,120 @@ class Transformer:
             "net_cash_flow": data.get("netCashFlow") or data.get("net_cash_flow"),
         }
 
+    @staticmethod
+    def transform_yahoo_index_price(data) -> list[dict]:
+        """
+        Transform raw Yahoo Finance chart API payload (DataFrame or dict) into
+        normalized index_price_history candle records.
+        """
+        import pandas as pd
+        records = []
+
+        if isinstance(data, pd.DataFrame):
+            if data.empty:
+                return []
+
+            for idx, row in data.iterrows():
+                dt_str = idx.strftime("%Y-%m-%d") if hasattr(idx, "strftime") else str(idx)[:10]
+
+                open_p = row.get("Open")
+                high_p = row.get("High")
+                low_p = row.get("Low")
+                close_p = row.get("Close")
+                vol = row.get("Volume")
+
+                if pd.isna(open_p) or pd.isna(high_p) or pd.isna(low_p) or pd.isna(close_p):
+                    continue
+
+                open_p = float(open_p)
+                high_p = float(high_p)
+                low_p = float(low_p)
+                close_p = float(close_p)
+
+                if open_p <= 0 or high_p <= 0 or low_p <= 0 or close_p <= 0:
+                    continue
+
+                points_change = round(close_p - open_p, 4)
+                change_pct = round((close_p - open_p) / open_p * 100, 6)
+
+                records.append({
+                    "candle_datetime": dt_str,
+                    "open_price": round(open_p, 4),
+                    "high_price": round(high_p, 4),
+                    "low_price": round(low_p, 4),
+                    "close_price": round(close_p, 4),
+                    "volume": int(vol) if (vol is not None and not pd.isna(vol)) else None,
+                    "points_change": points_change,
+                    "change_pct": change_pct,
+                })
+
+            records.sort(key=lambda r: r["candle_datetime"])
+            return records
+
+        if not isinstance(data, dict):
+            return []
+
+        chart = data.get("chart", {})
+        results = chart.get("result", [])
+
+        if not results or not isinstance(results, list):
+            return []
+
+        result = results[0]
+        timestamps = result.get("timestamp", [])
+        indicators = result.get("indicators", {})
+        quotes_list = indicators.get("quote", [])
+
+        if not timestamps or not quotes_list:
+            return []
+
+        quote = quotes_list[0]
+        open_list = quote.get("open", [])
+        high_list = quote.get("high", [])
+        low_list = quote.get("low", [])
+        close_list = quote.get("close", [])
+        volume_list = quote.get("volume", [])
+
+        from datetime import datetime, timezone
+
+        for i, ts in enumerate(timestamps):
+            if ts is None:
+                continue
+
+            open_p = open_list[i] if i < len(open_list) else None
+            high_p = high_list[i] if i < len(high_list) else None
+            low_p = low_list[i] if i < len(low_list) else None
+            close_p = close_list[i] if i < len(close_list) else None
+            vol = volume_list[i] if i < len(volume_list) else None
+
+            if open_p is None or high_p is None or low_p is None or close_p is None:
+                continue
+
+            open_p = float(open_p)
+            high_p = float(high_p)
+            low_p = float(low_p)
+            close_p = float(close_p)
+
+            if open_p <= 0 or high_p <= 0 or low_p <= 0 or close_p <= 0:
+                continue
+
+            dt_str = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+
+            points_change = round(close_p - open_p, 4)
+            change_pct = round((close_p - open_p) / open_p * 100, 6)
+
+            records.append({
+                "candle_datetime": dt_str,
+                "open_price": round(open_p, 4),
+                "high_price": round(high_p, 4),
+                "low_price": round(low_p, 4),
+                "close_price": round(close_p, 4),
+                "volume": int(vol) if vol is not None else None,
+                "points_change": points_change,
+                "change_pct": change_pct,
+            })
+
+        records.sort(key=lambda r: r["candle_datetime"])
+        return records
+
         

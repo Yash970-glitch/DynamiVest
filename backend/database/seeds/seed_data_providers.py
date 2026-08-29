@@ -17,8 +17,14 @@ PROVIDERS = [
         "provider_name": "FinEdge",
         "provider_type": "API",
         "website": "https://www.finedgeapi.com",
-        "description": "Primary market data provider for DynamiVest"
-    }
+        "description": "Primary market data provider for DynamiVest",
+    },
+    {
+        "provider_name": "Yahoo Finance",
+        "provider_type": "Market Data",
+        "website": "https://finance.yahoo.com",
+        "description": "Secondary market data and index price provider",
+    },
 ]
 
 
