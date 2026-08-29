@@ -17,14 +17,116 @@ class Transformer:
         value = str(value)
 
         if len(value) == 8 and value.isdigit():
-            return (
-                f"{value[:4]}-"
-                f"{value[4:6]}-"
-                f"{value[6:8]}"
-            )
+            year = int(value[:4])
+            if 1900 <= year <= 2099:
+                return (
+                    f"{value[:4]}-"
+                    f"{value[4:6]}-"
+                    f"{value[6:8]}"
+                )
+            return None
 
         return value
-        
+
+    @staticmethod
+    def transform_price_history(data):
+
+        if not isinstance(data, dict):
+            raise TypeError(
+                "FinEdge price response must be a dictionary."
+            )
+
+        prices = data.get("price")
+
+        if not isinstance(prices, list):
+            raise ValueError(
+                "FinEdge price response does not contain a valid 'price' list."
+            )
+
+        records = []
+
+        for item in prices:
+
+            if not isinstance(item, dict):
+                continue
+
+            quote_date = Transformer._to_date(item.get("quote_date") or item.get("date") or item.get("quoteDate"))
+            open_price = item.get("open_price") or item.get("openPrice") or item.get("open")
+            high_price = item.get("high_price") or item.get("highPrice") or item.get("high")
+            low_price = item.get("low_price") or item.get("lowPrice") or item.get("low")
+            close_price = item.get("close_price") or item.get("closePrice") or item.get("close")
+            volume = item.get("volume")
+
+            # ---------------------------------------------
+            # Required market fields
+            # ---------------------------------------------
+
+            if quote_date is None:
+                continue
+
+            if (
+                open_price is None
+                or high_price is None
+                or low_price is None
+                or close_price is None
+            ):
+                continue
+
+            # ---------------------------------------------
+            # Reject invalid zero-price records
+            # ---------------------------------------------
+
+            if (
+                float(open_price) <= 0
+                or float(high_price) <= 0
+                or float(low_price) <= 0
+                or float(close_price) <= 0
+            ):
+                continue
+
+            # ---------------------------------------------
+            # OHLC validation
+            # ---------------------------------------------
+
+            open_price = float(open_price)
+            high_price = float(high_price)
+            low_price = float(low_price)
+            close_price = float(close_price)
+
+            if high_price < low_price:
+                continue
+
+            if not (
+                low_price <= open_price <= high_price
+                and low_price <= close_price <= high_price
+            ):
+                continue
+
+            # ---------------------------------------------
+            # Normalize record
+            # ---------------------------------------------
+
+            records.append(
+                {
+                    "candle_datetime": quote_date,
+                    "open_price": open_price,
+                    "high_price": high_price,
+                    "low_price": low_price,
+                    "close_price": close_price,
+                    "adjusted_close": close_price,
+                    "volume": (
+                        int(volume)
+                        if volume is not None
+                        else None
+                    ),
+                }
+            )
+
+        records.sort(
+            key=lambda record: record["candle_datetime"]
+        )
+
+        return records    
     def transform_company(self, data):
 
         return {

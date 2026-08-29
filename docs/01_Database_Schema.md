@@ -1,298 +1,330 @@
-# DynamiVest Database Schema
-**Version:** 1.0
-**Database:** PostgreSQL
-**Status:** In Design
-
----------------------------------------------------------------------------------------
-# 1. Purpose
-
-The PostgreSQL database is the Single Source of Truth for DynamiVest.
-
-It stores:
-
-- Reference data
-- Raw market and company data
-- Calculated features and analytics
-- AI agent outputs
-- Portfolio data
-- System metadata
-
-No AI agent will directly access external APIs.
-All agents will read from and write to this database.
-
----------------------------------------------------------------------------------------
-
-# 2. Design Principles
-
-## 2.1 Single Source of Truth
-
-Every component reads from the same PostgreSQL database.
-
----------------------------------------------------------------------------------------
-
-## 2.2 Separation of Responsibilities
-
-The database is divided into independent logical sections.
-
----------------------------------------------------------------------------------------
-
-## 2.3 Reusable Features
-
-Financial ratios, technical indicators and risk metrics are calculated once and reused.
-
----------------------------------------------------------------------------------------
-
-## 2.4 Explainable AI
-
-Every AI-generated result is stored with timestamps, version information and confidence scores.
-
-----------------------------------------------------------------------------------------
-
-## 2.5 Extensible Design
-
-The schema should support:
-
-- New data providers
-- New AI agents
-- New portfolio models
-- Additional financial markets
-
-without requiring major redesign.
-
 # Table Documentation
- 
-## companies
-### Purpose
 
-Stores permanent company reference information.
-
-### Used By
-
-- Data Collection Layer
-- Fundamental Agent
-- Technical Agent
-- Portfolio Agent
-- News Agent
-
-### Columns
-
-| Column | Type | Description |
-|---------|------|-------------|
-| company_id | BIGSERIAL | Primary Key |
-| symbol | VARCHAR(20) | Trading Symbol |
-| isin | VARCHAR(20) | ISIN |
-| company_name | VARCHAR(255) | Official Name |
-| short_name | VARCHAR(100) | Display Name |
-| sector_id | BIGINT | FK → sectors |
-| industry_id | BIGINT | FK → industries |
-| exchange | VARCHAR(10) | NSE/BSE |
-| listing_date | DATE | Listing Date |
-| face_value | NUMERIC(10,2) | Face Value |
-| currency | VARCHAR(10) | Currency |
-| website | VARCHAR(255) | Official Website |
-| company_description | TEXT | Business Description |
-| data_provider_id | BIGINT | FK → data_providers |
-| created_at | TIMESTAMP | Created Timestamp |
-| updated_at | TIMESTAMP | Updated Timestamp |
-
-### Relationships
-
-- sectors
-- industries
-- data_providers
-
-### Notes
-
-Stores only static company reference data.
-
-## sectors
-### Purpose
-
-Stores the list of business sectors used by DynamiVest.
-
-### Used By
-
-- Companies Table
-- Fundamental Agent
-- Portfolio Agent
-- Sector Rotation Agent
-- Screening Engine
-
-### Columns
-
-| Column | Type | Description |
-|---------|------|-------------|
-| sector_id | BIGSERIAL | Primary Key |
-| sector_name | VARCHAR(100) | Sector Name |
-| sector_code | VARCHAR(30) | Sector Code |
-| description | TEXT | Description |
-| data_provider_id | BIGINT | FK → data_providers |
-| created_at | TIMESTAMP | Created Timestamp |
-| updated_at | TIMESTAMP | Updated Timestamp |
-
-### Relationships
-
-One sector → Many companies
-
-### Notes
-
-Stores only static sector reference information.
 ---------------------------------------------------------------------------------------
 
-# 3. Logical Database Architecture
+# companies
 
-The database is divided into five logical sections.
+## Purpose
 
-## Section 1 — Reference Data
+Stores the basic information of every company.
 
-Stores relatively static information.
+This table is the master reference table for the entire project.
+Every other table links to the company using `company_id`.
 
-Examples:
+---------------------------------------------------------------------------------------
+
+## Used By
+
+- Fundamental Data Collection
+- Technical Data Collection
+- News Agent
+- Technical Agent
+- Fundamental Agent
+- Portfolio Agent
+
+---------------------------------------------------------------------------------------
+
+## Columns
+
+| Column | Type | Description |
+|---------|------|-------------|
+| company_id | SERIAL | Primary Key |
+| symbol | VARCHAR | Internal company symbol (Example: ITC) |
+| company_name | VARCHAR | Company Name |
+| nse_code | VARCHAR | NSE Trading Code |
+| bse_code | VARCHAR | BSE Trading Code |
+| sector_id | INTEGER | FK → sectors |
+| industry_id | INTEGER | FK → industries |
+| macro_sector | VARCHAR | Business Sector |
+| sub_industry | VARCHAR | Business Industry |
+| market_cap | NUMERIC | Market Capitalization |
+| exchange | VARCHAR | NSE/BSE |
+| currency | VARCHAR | Trading Currency |
+| website | TEXT | Company Website |
+| company_description | TEXT | Company Description |
+| data_provider_id | INTEGER | FK → data_providers |
+| created_at | TIMESTAMP | Record Created |
+| updated_at | TIMESTAMP | Record Updated |
+
+---------------------------------------------------------------------------------------
+
+## Relationships
+
+companies
+│
+├── sectors
+├── industries
+├── data_providers
+└── price_history
+
+---------------------------------------------------------------------------------------
+
+## Notes
+
+Stores only permanent company information.
+
+No historical data is stored here.
+
+=======================================================================================
+
+# sectors
+
+## Purpose
+
+Stores all business sectors.
+
+Example
+
+- FMCG
+- Banking
+- Information Technology
+
+---------------------------------------------------------------------------------------
+
+## Used By
+
+- companies
+
+---------------------------------------------------------------------------------------
+
+## Relationships
+
+One Sector → Many Companies
+
+---------------------------------------------------------------------------------------
+
+## Notes
+
+Static reference table.
+
+=======================================================================================
+
+# industries
+
+## Purpose
+
+Stores industries inside each sector.
+
+Example
+
+Sector
+
+FMCG
+
+↓
+
+Industry
+
+Cigarettes
+
+---------------------------------------------------------------------------------------
+
+## Used By
+
+- companies
+
+---------------------------------------------------------------------------------------
+
+## Relationships
+
+One Industry → Many Companies
+
+=======================================================================================
+
+# data_providers
+
+## Purpose
+
+Stores every external data source used in DynamiVest.
+
+---------------------------------------------------------------------------------------
+
+## Used By
+
+- companies
+- price_history
+
+---------------------------------------------------------------------------------------
+
+## Current Providers
+
+| Provider | Type |
+|----------|------|
+| FinEdge | API |
+| Yahoo Finance | Market Data |
+
+---------------------------------------------------------------------------------------
+
+## Columns
+
+| Column | Description |
+|---------|-------------|
+| provider_id | Primary Key |
+| provider_name | Provider Name |
+| provider_type | API Type |
+| website | Official Website |
+| description | Description |
+| created_at | Created Timestamp |
+| updated_at | Updated Timestamp |
+
+=======================================================================================
+
+# price_history
+
+## Purpose
+
+Stores raw historical market price data.
+
+This is the foundation table for the Technical Analysis Module.
+
+---------------------------------------------------------------------------------------
+
+## Used By
+
+- Technical Indicators
+- Candlestick Patterns
+- Market Structure
+- Technical Agent
+- Portfolio Evaluation
+
+---------------------------------------------------------------------------------------
+
+## Timeframes (V1)
+
+- Daily (1d)
+- 4 Hour (4h)
+
+---------------------------------------------------------------------------------------
+
+## Columns
+
+| Column | Description |
+|---------|-------------|
+| price_id | Primary Key |
+| company_id | FK → companies |
+| provider_id | FK → data_providers |
+| timeframe | Candle Timeframe |
+| candle_datetime | Date & Time |
+| open_price | Open Price |
+| high_price | High Price |
+| low_price | Low Price |
+| close_price | Close Price |
+| adjusted_close | Adjusted Close |
+| volume | Trading Volume |
+| created_at | Created Timestamp |
+| updated_at | Updated Timestamp |
+
+---------------------------------------------------------------------------------------
+
+## Relationships
+
+price_history
+
+↓
+
+companies
+
+↓
+
+data_providers
+
+---------------------------------------------------------------------------------------
+
+## Notes
+
+Stores only raw OHLCV market data.
+
+Does NOT store
+
+- RSI
+- MACD
+- EMA
+- AI Predictions
+- Candlestick Patterns
+
+These will be stored in separate tables.
+
+=======================================================================================
+
+# Current Database Architecture
+
+```
+                data_providers
+                       │
+                       │
+         ┌─────────────┴─────────────┐
+         │                           │
+         ▼                           ▼
+     companies                price_history
+         │
+    ┌────┴────┐
+    ▼         ▼
+ sectors   industries
+```
+
+=======================================================================================
+
+# Current Database Status
+
+| Table | Status |
+|--------|--------|
+| companies | ✅ Completed |
+| sectors | ✅ Completed |
+| industries | ✅ Completed |
+| data_providers | ✅ Completed |
+| price_history | ✅ Completed |
+
+=======================================================================================
+
+# Successfully Implemented
+
+## Reference Data
 
 - Companies
 - Sectors
 - Industries
-- Exchanges
-- Peer Mapping
+- Data Providers
 
 ---------------------------------------------------------------------------------------
 
-## Section 2 — Raw Market Data
+## Technical Data
 
-Stores raw information received from APIs.
-
-Examples:
-
-- Financial Statements
-- Historical Prices
-- News
-- Shareholding
-- Corporate Actions
+- Yahoo Finance Integration
+- Historical Daily Data
+- Historical 4 Hour Data
+- Price History Table
 
 ---------------------------------------------------------------------------------------
 
-## Section 3 — Feature & Analytics Store
+## ETL
 
-Stores reusable calculated features.
-
-Examples:
-
-- Financial Ratios
-- Technical Indicators
-- Growth Metrics
-- Risk Metrics
+- Yahoo Client
+- Technical API
+- Technical Pipeline
+- Technical Loader
 
 ---------------------------------------------------------------------------------------
 
-## Section 4 — Agent Output Store
+## Verified
 
-Stores AI-generated analyses.
+- Database Connection
+- Foreign Keys
+- Company Lookup
+- Provider Lookup
+- Duplicate Protection
+- End-to-End Technical Pipeline
+- Successfully Loaded ITC Historical Data
 
-Examples:
+=======================================================================================
 
-- Fundamental Analysis
-- Technical Analysis
-- News Analysis
-- Sector Analysis
-- Risk Analysis
-- Reasoning
+# Next Database Tables
 
----------------------------------------------------------------------------------------
+The following tables will be created next.
 
-## Section 5 — Portfolio Store
+- technical_indicators
+- candlestick_patterns
+- market_structure
+- support_resistance
+- trend_analysis
 
-Stores investor-facing portfolio information.
-
-Examples:
-
-- Portfolio
-- Portfolio Holdings
-- Portfolio Evaluation
-- Rebalancing Recommendations
-
-----------------------------------------------------------------------------------------
-
-# 4. Database Naming Conventions
-
-Table Names
-
-- lowercase
-- snake_case
-- plural
-
-Example:
-
-companies
-financial_statements
-technical_indicators
-
----------------------------------------------------------------------------------------
-
-Column Names
-
-- lowercase
-- snake_case
-
-Example:
-
-company_id
-company_name
-created_at
-
----------------------------------------------------------------------------------------
-
-Primary Keys
-
-Use:
-
-id
-
-Example:
-
-company_id
-portfolio_id
-analysis_id
-
----------------------------------------------------------------------------------------
-
-Foreign Keys
-
-Always reference the primary key.
-
-Example:
-
-company_id
-portfolio_id
-
----------------------------------------------------------------------------------------
-
-Timestamps
-
-Every major table should contain
-
-created_at
-
-updated_at
-
----------------------------------------------------------------------------------------
-
-# Database Development Status
-
-| Table | Status |
-|--------|--------|
-| companies | Completed |
-| sectors |  Pending |
-| industries |  Pending |
-| peer_mapping |  Pending |
-| data_providers |  Pending |
-
-
-# Rule 6: Every Table Must Answer Five Questions
-
-Before we freeze any future table, we will answer:
-
-Why does this table exist?
-Who writes to this table?
-Who reads from this table?
-What should never be stored here?
-How often does the data change?
+These tables will use `company_id` and reference data from `price_history`.
