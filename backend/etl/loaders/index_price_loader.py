@@ -2,6 +2,8 @@
 Index Price Loader
 
 Handles database operations for loading index price history into index_price_history.
+Loaders execute database statements without committing transactions.
+Transaction ownership belongs to Pipelines or high-level callers.
 """
 
 from backend.etl.loaders.base_loader import BaseLoader
@@ -9,18 +11,33 @@ from backend.etl.loaders.base_loader import BaseLoader
 
 class IndexPriceLoader(BaseLoader):
 
-    def get_index_id(self, index_symbol: str) -> int:
-        """Get index_id from market_indexes by index_symbol."""
+    def get_index_id(self, index_symbol: str, provider_name: str = "FinEdge") -> int:
+        """Get index_id from market_indexes by index_symbol and provider_name."""
+        provider_id = self.get_provider_id(provider_name)
+
         row = self.fetch_one(
             """
             SELECT index_id
             FROM market_indexes
-            WHERE index_symbol = %s;
+            WHERE index_symbol = %s AND provider_id = %s;
             """,
-            (index_symbol,),
+            (index_symbol, provider_id),
         )
+
+        if row is None:
+            # Fallback to symbol lookup if index master record was created without provider_id filter
+            row = self.fetch_one(
+                """
+                SELECT index_id
+                FROM market_indexes
+                WHERE index_symbol = %s;
+                """,
+                (index_symbol,),
+            )
+
         if row is None:
             raise ValueError(f"Index '{index_symbol}' not found in market_indexes table.")
+
         return row[0]
 
     def save_index_prices(
@@ -30,8 +47,11 @@ class IndexPriceLoader(BaseLoader):
         provider_name: str = "Yahoo Finance",
         timeframe: str = "1d",
     ):
-        """Save normalized index price candles into index_price_history."""
-        index_id = self.get_index_id(index_symbol)
+        """
+        Save normalized index price candles into index_price_history.
+        Note: Does NOT commit transaction. Call commit() on pipeline.
+        """
+        index_id = self.get_index_id(index_symbol=index_symbol, provider_name="FinEdge")
         provider_id = self.get_provider_id(provider_name)
 
         for record in records:
@@ -83,5 +103,3 @@ class IndexPriceLoader(BaseLoader):
                     record.get("change_pct"),
                 ),
             )
-
-        self.commit()

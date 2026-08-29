@@ -285,7 +285,8 @@ class Transformer:
                 return []
 
             for idx, row in data.iterrows():
-                dt_str = idx.strftime("%Y-%m-%d") if hasattr(idx, "strftime") else str(idx)[:10]
+                date_part = idx.strftime("%Y-%m-%d") if hasattr(idx, "strftime") else str(idx)[:10]
+                dt_str = f"{date_part}T00:00:00+00:00"
 
                 open_p = row.get("Open")
                 high_p = row.get("High")
@@ -368,7 +369,8 @@ class Transformer:
             if open_p <= 0 or high_p <= 0 or low_p <= 0 or close_p <= 0:
                 continue
 
-            dt_str = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+            date_part = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+            dt_str = f"{date_part}T00:00:00+00:00"
 
             points_change = round(close_p - open_p, 4)
             change_pct = round((close_p - open_p) / open_p * 100, 6)

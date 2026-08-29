@@ -3,6 +3,7 @@ Index Price Pipeline
 
 Extracts 5-year historical OHLCV candles from Yahoo Finance, transforms them,
 and loads them into index_price_history.
+Owns transaction commit/rollback for atomic index price operations.
 """
 
 from backend.etl.transform import Transformer
@@ -28,11 +29,16 @@ class IndexPricePipeline:
         if not records:
             raise ValueError(f"No valid price records extracted for index '{index_symbol}'.")
 
-        self.loader.save_index_prices(
-            index_symbol=index_symbol,
-            records=records,
-            provider_name="Yahoo Finance",
-            timeframe="1d",
-        )
-
-        return records
+        try:
+            self.loader.save_index_prices(
+                index_symbol=index_symbol,
+                records=records,
+                provider_name="Yahoo Finance",
+                timeframe="1d",
+            )
+            # Pipeline owns the transaction unit of work
+            self.loader.commit()
+            return records
+        except Exception:
+            self.loader.rollback()
+            raise
