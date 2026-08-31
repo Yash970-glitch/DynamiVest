@@ -22,6 +22,11 @@ class IncomeStatementLoader(BaseLoader):
                 period_end,
                 result_date,
 
+                period_type,
+                fiscal_year,
+                fiscal_quarter,
+                period_label,
+
                 revenue_from_operations,
                 other_revenue_from_operations,
                 other_income,
@@ -53,6 +58,7 @@ class IncomeStatementLoader(BaseLoader):
             VALUES
             (
                 %s, %s, %s, %s,
+                %s, %s, %s, %s,
                 %s, %s, %s, %s, %s,
                 %s, %s, %s, %s, %s, %s, %s,
                 %s, %s, %s, %s,
@@ -60,10 +66,13 @@ class IncomeStatementLoader(BaseLoader):
                 %s, %s,
                 %s, %s
             )
-            ON CONFLICT (company_id, period_end)
+            ON CONFLICT (company_id, period_type, period_end)
             DO UPDATE SET
                 period_start = EXCLUDED.period_start,
                 result_date = EXCLUDED.result_date,
+                fiscal_year = EXCLUDED.fiscal_year,
+                fiscal_quarter = EXCLUDED.fiscal_quarter,
+                period_label = EXCLUDED.period_label,
 
                 revenue_from_operations =
                     EXCLUDED.revenue_from_operations,
@@ -113,13 +122,19 @@ class IncomeStatementLoader(BaseLoader):
                 other_comprehensive_income_net_of_taxes =
                     EXCLUDED.other_comprehensive_income_net_of_taxes,
                 non_controlling_interests =
-                    EXCLUDED.non_controlling_interests
+                    EXCLUDED.non_controlling_interests,
+                updated_at = CURRENT_TIMESTAMP;
             """,
             (
                 company_id,
                 statement["period_start"],
                 statement["period_end"],
                 statement["result_date"],
+
+                statement.get("period_type", "annual"),
+                statement.get("fiscal_year"),
+                statement.get("fiscal_quarter"),
+                statement.get("period_label"),
 
                 statement["revenue_from_operations"],
                 statement["other_revenue_from_operations"],

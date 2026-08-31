@@ -22,6 +22,11 @@ class CashFlowLoader(BaseLoader):
                 period_end,
                 result_date,
 
+                period_type,
+                fiscal_year,
+                fiscal_quarter,
+                period_label,
+
                 cash_flows_from_operating_activities,
                 adjustments_for_working_capital_change,
                 income_taxes_paid_operating,
@@ -50,6 +55,7 @@ class CashFlowLoader(BaseLoader):
             VALUES
             (
                 %s, %s, %s, %s,
+                %s, %s, %s, %s,
 
                 %s, %s, %s, %s, %s,
 
@@ -60,10 +66,13 @@ class CashFlowLoader(BaseLoader):
 
                 %s, %s
             )
-            ON CONFLICT (company_id, period_end)
+            ON CONFLICT (company_id, period_type, period_end)
             DO UPDATE SET
                 period_start = EXCLUDED.period_start,
                 result_date = EXCLUDED.result_date,
+                fiscal_year = EXCLUDED.fiscal_year,
+                fiscal_quarter = EXCLUDED.fiscal_quarter,
+                period_label = EXCLUDED.period_label,
 
                 cash_flows_from_operating_activities =
                     EXCLUDED.cash_flows_from_operating_activities,
@@ -109,13 +118,19 @@ class CashFlowLoader(BaseLoader):
                 foreign_exchange_effects =
                     EXCLUDED.foreign_exchange_effects,
                 net_cash_flow =
-                    EXCLUDED.net_cash_flow
+                    EXCLUDED.net_cash_flow,
+                updated_at = CURRENT_TIMESTAMP;
             """,
             (
                 company_id,
                 statement["period_start"],
                 statement["period_end"],
                 statement["result_date"],
+
+                statement.get("period_type", "annual"),
+                statement.get("fiscal_year"),
+                statement.get("fiscal_quarter"),
+                statement.get("period_label"),
 
                 statement["cash_flows_from_operating_activities"],
                 statement["adjustments_for_working_capital_change"],

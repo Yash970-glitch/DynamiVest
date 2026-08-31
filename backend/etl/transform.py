@@ -149,11 +149,90 @@ class Transformer:
             "company_description": data.get("description"),
         }
 
-    def transform_income_statement(self, data):
+    @staticmethod
+    def _derive_period_metadata(period_start_str: str | None, period_end_str: str | None, period_type: str = "annual") -> dict:
+        """
+        Derives period_type ('annual' vs 'quarterly'), fiscal_year, fiscal_quarter ('Q1'..'Q4', 'FY'),
+        and period_label ('FY 2025-26 Q1', 'FY 2025-26 Annual')
+        according to the Indian corporate fiscal year calendar (Apr 1 - Mar 31).
+        """
+        from datetime import datetime
+
+        if not period_end_str:
+            return {
+                "period_type": period_type,
+                "fiscal_year": None,
+                "fiscal_quarter": "FY" if period_type == "annual" else None,
+                "period_label": None,
+            }
+
+        try:
+            end_dt = datetime.strptime(str(period_end_str)[:10], "%Y-%m-%d")
+        except Exception:
+            return {
+                "period_type": period_type,
+                "fiscal_year": None,
+                "fiscal_quarter": "FY" if period_type == "annual" else None,
+                "period_label": None,
+            }
+
+        end_year = end_dt.year
+        end_month = end_dt.month
+
+        # Duration in days
+        duration_days = 365
+        if period_start_str:
+            try:
+                start_dt = datetime.strptime(str(period_start_str)[:10], "%Y-%m-%d")
+                duration_days = (end_dt - start_dt).days
+            except Exception:
+                pass
+
+        if period_type == "annual" or duration_days > 180:
+            p_type = "annual"
+            fiscal_quarter = "FY"
+            fiscal_year = end_year if end_month <= 3 else end_year + 1
+            prev_yr = fiscal_year - 1
+            period_label = f"FY {prev_yr}-{str(fiscal_year)[-2:]} Annual"
+        else:
+            p_type = "quarterly"
+            if end_month in (4, 5, 6):
+                fiscal_quarter = "Q1"
+                fiscal_year = end_year + 1
+            elif end_month in (7, 8, 9):
+                fiscal_quarter = "Q2"
+                fiscal_year = end_year + 1
+            elif end_month in (10, 11, 12):
+                fiscal_quarter = "Q3"
+                fiscal_year = end_year + 1
+            else:  # 1, 2, 3
+                fiscal_quarter = "Q4"
+                fiscal_year = end_year
+
+            prev_yr = fiscal_year - 1
+            period_label = f"FY {prev_yr}-{str(fiscal_year)[-2:]} {fiscal_quarter}"
+
         return {
-            "period_start": self._to_date(data.get("period_start")),
-            "period_end": self._to_date(data.get("period_end")),
+            "period_type": p_type,
+            "fiscal_year": fiscal_year,
+            "fiscal_quarter": fiscal_quarter,
+            "period_label": period_label,
+        }
+
+    def transform_income_statement(self, data, period_type: str = "annual"):
+        p_start = self._to_date(data.get("period_start"))
+        p_end = self._to_date(data.get("period_end"))
+        meta = self._derive_period_metadata(p_start, p_end, period_type=period_type)
+
+        return {
+            "period_start": p_start,
+            "period_end": p_end,
             "result_date": self._to_date(data.get("result_date")),
+
+            "period_type": meta["period_type"],
+            "fiscal_year": meta["fiscal_year"],
+            "fiscal_quarter": meta["fiscal_quarter"],
+            "period_label": meta["period_label"],
 
             "revenue_from_operations": data.get("revenueFromOperations") or data.get("revenue_from_operations"),
             "other_revenue_from_operations": data.get("otherRevenueFromOperations") or data.get("other_revenue_from_operations"),
@@ -184,11 +263,20 @@ class Transformer:
             "non_controlling_interests": data.get("nonControllingInterests") or data.get("non_controlling_interests"),
         }
 
-    def transform_balance_sheet(self, data):
+    def transform_balance_sheet(self, data, period_type: str = "annual"):
+        p_start = self._to_date(data.get("period_start"))
+        p_end = self._to_date(data.get("period_end"))
+        meta = self._derive_period_metadata(p_start, p_end, period_type=period_type)
+
         return {
-            "period_start": self._to_date(data.get("period_start")),
-            "period_end": self._to_date(data.get("period_end")),
+            "period_start": p_start,
+            "period_end": p_end,
             "result_date": self._to_date(data.get("result_date")),
+
+            "period_type": meta["period_type"],
+            "fiscal_year": meta["fiscal_year"],
+            "fiscal_quarter": meta["fiscal_quarter"],
+            "period_label": meta["period_label"],
 
             "total_assets": data.get("assets") or data.get("total_assets"),
             "current_assets": data.get("currentAssets") or data.get("current_assets"),
@@ -239,11 +327,20 @@ class Transformer:
             "deferred_tax_liabilities_net": data.get("deferredTaxLiabilitiesNet") or data.get("deferred_tax_liabilities_net"),
         }
 
-    def transform_cash_flow(self, data):
+    def transform_cash_flow(self, data, period_type: str = "annual"):
+        p_start = self._to_date(data.get("period_start"))
+        p_end = self._to_date(data.get("period_end"))
+        meta = self._derive_period_metadata(p_start, p_end, period_type=period_type)
+
         return {
-            "period_start": self._to_date(data.get("period_start")),
-            "period_end": self._to_date(data.get("period_end")),
+            "period_start": p_start,
+            "period_end": p_end,
             "result_date": self._to_date(data.get("result_date")),
+
+            "period_type": meta["period_type"],
+            "fiscal_year": meta["fiscal_year"],
+            "fiscal_quarter": meta["fiscal_quarter"],
+            "period_label": meta["period_label"],
 
             "cash_flows_from_operating_activities": data.get("cashFlowsFromOperatingActivities") or data.get("cash_flows_from_operating_activities"),
             "adjustments_for_working_capital_change": data.get("adjustmentsForWorkingCapitalChange") or data.get("adjustments_for_working_capital_change"),

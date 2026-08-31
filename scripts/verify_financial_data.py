@@ -1,8 +1,8 @@
 """
 Financial Data Verification Script
 
-Prints clean, human-readable financial statement data stored in PostgreSQL
-for a given company symbol.
+Prints clean, human-readable financial statement data (both Quarterly and Annual)
+stored in PostgreSQL for a given company symbol.
 
 Usage:
     .venv/bin/python -m scripts.verify_financial_data [SYMBOL]
@@ -37,15 +37,6 @@ def format_per_share(val: float | Decimal | None) -> str:
     return f"₹{float(val):,.2f}"
 
 
-def format_fy(period_end) -> str:
-    """Convert period_end date to FY string (e.g. 2026-03-31 -> FY 2025-26)."""
-    if not period_end:
-        return "FY N/A"
-    year = period_end.year
-    prev_year = year - 1
-    return f"FY {prev_year}-{str(year)[-2:]}"
-
-
 def verify_symbol(symbol: str = "TCS"):
 
     symbol = symbol.upper().strip()
@@ -65,35 +56,35 @@ def verify_symbol(symbol: str = "TCS"):
 
         company_id, company_name = company_row
 
-        print("=" * 60)
+        print("=" * 70)
         print(f"{symbol} — FINANCIAL DATA VERIFICATION ({company_name})")
-        print("=" * 60)
+        print("=" * 70)
 
         # --------------------------------------------------
-        # 1. Income Statement
+        # 1. QUARTERLY RESULTS (Recent Quarters)
         # --------------------------------------------------
-        print("\nINCOME STATEMENT")
-        print("-" * 60)
+        print("\nQUARTERLY P&L RESULTS")
+        print("-" * 70)
 
         cursor.execute(
             """
-            SELECT period_end, revenue_from_operations, total_income,
-                   total_expenses, profit_before_tax, tax_expense, eps
+            SELECT period_label, period_start, period_end, revenue_from_operations,
+                   total_income, total_expenses, profit_before_tax, tax_expense, eps
             FROM income_statement
-            WHERE company_id = %s
+            WHERE company_id = %s AND period_type = 'quarterly'
             ORDER BY period_end DESC
-            LIMIT 3;
+            LIMIT 6;
             """,
             (company_id,),
         )
-        income_rows = cursor.fetchall()
+        quarterly_rows = cursor.fetchall()
 
-        if not income_rows:
-            print("No Income Statement records found.")
+        if not quarterly_rows:
+            print("No Quarterly P&L records found. Run quarterly loader script.")
         else:
-            for row in income_rows:
-                period_end, revenue, total_inc, total_exp, pbt, tax_exp, eps = row
-                print(format_fy(period_end))
+            for row in quarterly_rows:
+                label, p_start, p_end, revenue, total_inc, total_exp, pbt, tax_exp, eps = row
+                print(f"{label} ({p_start} to {p_end})")
                 print(f"Revenue             : {format_currency(revenue)}")
                 print(f"Total Income        : {format_currency(total_inc)}")
                 print(f"Total Expenses      : {format_currency(total_exp)}")
@@ -103,17 +94,50 @@ def verify_symbol(symbol: str = "TCS"):
                 print()
 
         # --------------------------------------------------
-        # 2. Balance Sheet
+        # 2. ANNUAL INCOME STATEMENT
         # --------------------------------------------------
-        print("BALANCE SHEET")
-        print("-" * 60)
+        print("ANNUAL INCOME STATEMENT")
+        print("-" * 70)
 
         cursor.execute(
             """
-            SELECT period_end, total_assets, current_assets,
+            SELECT period_label, period_end, revenue_from_operations, total_income,
+                   total_expenses, profit_before_tax, tax_expense, eps
+            FROM income_statement
+            WHERE company_id = %s AND period_type = 'annual'
+            ORDER BY period_end DESC
+            LIMIT 3;
+            """,
+            (company_id,),
+        )
+        annual_rows = cursor.fetchall()
+
+        if not annual_rows:
+            print("No Annual Income Statement records found.")
+        else:
+            for row in annual_rows:
+                label, period_end, revenue, total_inc, total_exp, pbt, tax_exp, eps = row
+                print(f"{label or ('FY ' + str(period_end.year))}")
+                print(f"Revenue             : {format_currency(revenue)}")
+                print(f"Total Income        : {format_currency(total_inc)}")
+                print(f"Total Expenses      : {format_currency(total_exp)}")
+                print(f"Profit Before Tax   : {format_currency(pbt)}")
+                print(f"Tax Expense         : {format_currency(tax_exp)}")
+                print(f"EPS                 : {format_per_share(eps)}")
+                print()
+
+        # --------------------------------------------------
+        # 3. ANNUAL BALANCE SHEET
+        # --------------------------------------------------
+        print("ANNUAL BALANCE SHEET")
+        print("-" * 70)
+
+        cursor.execute(
+            """
+            SELECT period_label, period_end, total_assets, current_assets,
                    total_liabilities, total_equity, cash_and_cash_equivalents
             FROM balance_sheet
-            WHERE company_id = %s
+            WHERE company_id = %s AND period_type = 'annual'
             ORDER BY period_end DESC
             LIMIT 3;
             """,
@@ -125,8 +149,8 @@ def verify_symbol(symbol: str = "TCS"):
             print("No Balance Sheet records found.")
         else:
             for row in bs_rows:
-                period_end, total_assets, current_assets, total_liab, total_equity, cash = row
-                print(format_fy(period_end))
+                label, period_end, total_assets, current_assets, total_liab, total_equity, cash = row
+                print(f"{label or ('FY ' + str(period_end.year))}")
                 print(f"Total Assets        : {format_currency(total_assets)}")
                 print(f"Current Assets      : {format_currency(current_assets)}")
                 print(f"Total Liabilities   : {format_currency(total_liab)}")
@@ -135,18 +159,18 @@ def verify_symbol(symbol: str = "TCS"):
                 print()
 
         # --------------------------------------------------
-        # 3. Cash Flow Statement
+        # 4. ANNUAL CASH FLOW STATEMENT
         # --------------------------------------------------
-        print("CASH FLOW")
-        print("-" * 60)
+        print("ANNUAL CASH FLOW")
+        print("-" * 70)
 
         cursor.execute(
             """
-            SELECT period_end, cash_flows_from_operating_activities,
+            SELECT period_label, period_end, cash_flows_from_operating_activities,
                    cash_flows_from_investing_activities,
                    cash_flows_from_financing_activities, net_cash_flow
             FROM cash_flow_statement
-            WHERE company_id = %s
+            WHERE company_id = %s AND period_type = 'annual'
             ORDER BY period_end DESC
             LIMIT 3;
             """,
@@ -158,8 +182,8 @@ def verify_symbol(symbol: str = "TCS"):
             print("No Cash Flow Statement records found.")
         else:
             for row in cf_rows:
-                period_end, ocf, icf, fcf, net_cf = row
-                print(format_fy(period_end))
+                label, period_end, ocf, icf, fcf, net_cf = row
+                print(f"{label or ('FY ' + str(period_end.year))}")
                 print(f"Operating CF        : {format_currency(ocf)}")
                 print(f"Investing CF        : {format_currency(icf)}")
                 print(f"Financing CF        : {format_currency(fcf)}")

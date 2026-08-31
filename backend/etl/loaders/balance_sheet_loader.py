@@ -21,6 +21,11 @@ class BalanceSheetLoader(BaseLoader):
                 period_end,
                 result_date,
 
+                period_type,
+                fiscal_year,
+                fiscal_quarter,
+                period_label,
+
                 total_assets,
                 current_assets,
                 noncurrent_assets,
@@ -72,6 +77,7 @@ class BalanceSheetLoader(BaseLoader):
             VALUES
             (
                 %s, %s, %s, %s,
+                %s, %s, %s, %s,
                 %s, %s, %s,
                 %s, %s,
                 %s, %s,
@@ -82,16 +88,19 @@ class BalanceSheetLoader(BaseLoader):
                 %s, %s,
                 %s, %s,
                 %s, %s,
-                %s, %s,
                 %s, %s, %s,
                 %s, %s,
-                %s, %s, %s
+                %s, %s, %s,
+                %s, %s
             )
-            ON CONFLICT (company_id, period_end)
+            ON CONFLICT (company_id, period_type, period_end)
             DO UPDATE SET
 
                 period_start = EXCLUDED.period_start,
                 result_date = EXCLUDED.result_date,
+                fiscal_year = EXCLUDED.fiscal_year,
+                fiscal_quarter = EXCLUDED.fiscal_quarter,
+                period_label = EXCLUDED.period_label,
 
                 total_assets = EXCLUDED.total_assets,
                 current_assets = EXCLUDED.current_assets,
@@ -188,7 +197,8 @@ class BalanceSheetLoader(BaseLoader):
                     EXCLUDED.deferred_tax_assets_net,
 
                 deferred_tax_liabilities_net =
-                    EXCLUDED.deferred_tax_liabilities_net
+                    EXCLUDED.deferred_tax_liabilities_net,
+                updated_at = CURRENT_TIMESTAMP;
         """
 
         params = (
@@ -196,6 +206,11 @@ class BalanceSheetLoader(BaseLoader):
             statement["period_start"],
             statement["period_end"],
             statement["result_date"],
+
+            statement.get("period_type", "annual"),
+            statement.get("fiscal_year"),
+            statement.get("fiscal_quarter"),
+            statement.get("period_label"),
 
             statement["total_assets"],
             statement["current_assets"],
