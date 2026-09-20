@@ -23,6 +23,8 @@ BASELINE_MANIFEST = [
 MIGRATION_TABLE_MAP = {
     "001_create_financial_statements.sql": "income_statement",
     "002_create_market_indexes.sql": "market_indexes",
+    "003_add_period_labeling_to_financials.sql": "income_statement",
+    "004_create_technical_features.sql": "technical_features",
 }
 
 
