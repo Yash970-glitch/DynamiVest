@@ -25,6 +25,8 @@ MIGRATION_TABLE_MAP = {
     "002_create_market_indexes.sql": "market_indexes",
     "003_add_period_labeling_to_financials.sql": "income_statement",
     "004_create_technical_features.sql": "technical_features",
+    "005_create_fundamental_features.sql": "fundamental_features",
+    "006_create_market_features.sql": "market_index_features",
 }
 
 
