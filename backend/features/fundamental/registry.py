@@ -2,8 +2,9 @@
 Fundamental Feature Registry
 
 Defines official metadata, formula specifications, lookback requirements,
-and versioning for the 32 approved V1 Fundamental Features across 5 groups:
-Growth, Profitability, Financial Strength, Cash Flow Quality, and Operating Efficiency.
+and versioning for the 54 approved Fundamental Features across 7 groups:
+Growth, Profitability, Liquidity, Solvency & Leverage, Operating Efficiency,
+Cash Flow Quality, and Valuation / Market-Based Ratios.
 """
 
 from typing import Any, Dict, List
@@ -120,7 +121,7 @@ FUNDAMENTAL_FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
 
     # ====================================================
-    # B. PROFITABILITY FEATURES (7)
+    # B. PROFITABILITY FEATURES (8)
     # ====================================================
     "gross_margin": {
         "category": "profitability",
@@ -171,40 +172,68 @@ FUNDAMENTAL_FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "period_type": "both",
         "version": "v1",
     },
+    "roic": {
+        "category": "profitability",
+        "description": "Return on Invested Capital (Annualized NOPAT / Average Invested Capital)",
+        "formula": "NOPAT_annualized / (Total_Equity + Total_Debt - Total_Cash)",
+        "period_type": "both",
+        "version": "v1",
+    },
 
     # ====================================================
-    # C. FINANCIAL STRENGTH (5)
+    # C. LIQUIDITY & SOLVENCY (8)
     # ====================================================
+    "current_ratio": {
+        "category": "liquidity",
+        "description": "Current Assets divided by Current Liabilities (Working Capital Health)",
+        "formula": "Current_Assets / Current_Liabilities",
+        "period_type": "both",
+        "version": "v1",
+    },
+    "quick_ratio": {
+        "category": "liquidity",
+        "description": "Quick Ratio / Acid-Test ((Current Assets - Inventories) / Current Liabilities)",
+        "formula": "(Current_Assets - Inventories) / Current_Liabilities",
+        "period_type": "both",
+        "version": "v1",
+    },
+    "cash_ratio": {
+        "category": "liquidity",
+        "description": "Cash Ratio (Total Cash & Bank & Current Investments / Current Liabilities)",
+        "formula": "Total_Cash / Current_Liabilities",
+        "period_type": "both",
+        "version": "v1",
+    },
     "debt_to_equity": {
-        "category": "financial_strength",
+        "category": "solvency",
         "description": "Total Borrowings divided by Total Shareholders' Equity",
         "formula": "(Borrowings_Current + Borrowings_Noncurrent) / Total_Equity",
         "period_type": "both",
         "version": "v1",
     },
+    "debt_to_assets": {
+        "category": "solvency",
+        "description": "Total Debt divided by Total Assets",
+        "formula": "(Borrowings_Current + Borrowings_Noncurrent) / Total_Assets",
+        "period_type": "both",
+        "version": "v1",
+    },
     "net_debt_to_ebitda": {
-        "category": "financial_strength",
+        "category": "solvency",
         "description": "Net Debt divided by Annualized EBITDA",
         "formula": "(Total_Debt - Total_Cash) / EBITDA_annualized",
         "period_type": "both",
         "version": "v1",
     },
     "interest_coverage": {
-        "category": "financial_strength",
+        "category": "solvency",
         "description": "Interest Coverage Ratio (EBIT divided by Finance Costs)",
         "formula": "EBIT / Finance_Costs",
         "period_type": "both",
         "version": "v1",
     },
-    "current_ratio": {
-        "category": "financial_strength",
-        "description": "Current Assets divided by Current Liabilities (Working Capital Health)",
-        "formula": "Current_Assets / Current_Liabilities",
-        "period_type": "both",
-        "version": "v1",
-    },
     "cash_to_debt": {
-        "category": "financial_strength",
+        "category": "solvency",
         "description": "Total Cash & Liquid Investments divided by Total Debt",
         "formula": "(Cash_Equivalents + Bank_Balances + Current_Investments) / Total_Debt",
         "period_type": "both",
@@ -212,7 +241,7 @@ FUNDAMENTAL_FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
 
     # ====================================================
-    # D. CASH-FLOW QUALITY (6)
+    # D. CASH-FLOW QUALITY (7)
     # ====================================================
     "cfo_to_pat": {
         "category": "cash_flow_quality",
@@ -242,6 +271,13 @@ FUNDAMENTAL_FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "period_type": "both",
         "version": "v1",
     },
+    "fcf_margin": {
+        "category": "cash_flow_quality",
+        "description": "Free Cash Flow as % of Revenue",
+        "formula": "FCF / Revenue",
+        "period_type": "both",
+        "version": "v1",
+    },
     "cfo_yoy_growth": {
         "category": "cash_flow_quality",
         "description": "Year-over-Year Growth in Operating Cash Flow",
@@ -258,7 +294,7 @@ FUNDAMENTAL_FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
 
     # ====================================================
-    # E. OPERATING EFFICIENCY (4)
+    # E. OPERATING EFFICIENCY (5)
     # ====================================================
     "asset_turnover": {
         "category": "operating_efficiency",
@@ -288,11 +324,99 @@ FUNDAMENTAL_FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "period_type": "both",
         "version": "v1",
     },
+    "cash_conversion_cycle": {
+        "category": "operating_efficiency",
+        "description": "Cash Conversion Cycle in Days (Receivable Days + Inventory Days - Payable Days)",
+        "formula": "DSO + DIO - DPO",
+        "period_type": "both",
+        "version": "v1",
+    },
+
+    # ====================================================
+    # F. VALUATION & MARKET-BASED RATIOS (11)
+    # ====================================================
+    "pe_ratio": {
+        "category": "valuation",
+        "description": "Price to Earnings Ratio (Point-in-Time Close Price / Annualized EPS)",
+        "formula": "Price / EPS_annualized",
+        "period_type": "both",
+        "version": "v1",
+    },
+    "pb_ratio": {
+        "category": "valuation",
+        "description": "Price to Book Ratio (Point-in-Time Market Cap / Total Shareholders' Equity)",
+        "formula": "(Price * Shares) / Total_Equity",
+        "period_type": "both",
+        "version": "v1",
+    },
+    "ps_ratio": {
+        "category": "valuation",
+        "description": "Price to Sales Ratio (Point-in-Time Market Cap / Annualized Revenue)",
+        "formula": "(Price * Shares) / Revenue_annualized",
+        "period_type": "both",
+        "version": "v1",
+    },
+    "ev_to_ebitda": {
+        "category": "valuation",
+        "description": "Enterprise Value to EBITDA (EV / Annualized EBITDA)",
+        "formula": "Enterprise_Value / EBITDA_annualized",
+        "period_type": "both",
+        "version": "v1",
+    },
+    "ev_to_ebit": {
+        "category": "valuation",
+        "description": "Enterprise Value to EBIT (EV / Annualized EBIT)",
+        "formula": "Enterprise_Value / EBIT_annualized",
+        "period_type": "both",
+        "version": "v1",
+    },
+    "ev_to_sales": {
+        "category": "valuation",
+        "description": "Enterprise Value to Sales (EV / Annualized Revenue)",
+        "formula": "Enterprise_Value / Revenue_annualized",
+        "period_type": "both",
+        "version": "v1",
+    },
+    "earnings_yield": {
+        "category": "valuation",
+        "description": "Earnings Yield (Annualized EPS / Point-in-Time Price = 1 / PE)",
+        "formula": "EPS_annualized / Price",
+        "period_type": "both",
+        "version": "v1",
+    },
+    "fcf_yield": {
+        "category": "valuation",
+        "description": "Free Cash Flow Yield (Annualized FCF / Market Cap)",
+        "formula": "FCF_annualized / Market_Cap",
+        "period_type": "both",
+        "version": "v1",
+    },
+    "dividend_yield": {
+        "category": "valuation",
+        "description": "Dividend Yield (Annualized Dividends Paid / Market Cap)",
+        "formula": "Dividends_Paid_annualized / Market_Cap",
+        "period_type": "both",
+        "version": "v1",
+    },
+    "dividend_payout_ratio": {
+        "category": "valuation",
+        "description": "Dividend Payout Ratio (Annualized Dividends Paid / Annualized PAT)",
+        "formula": "Dividends_Paid_annualized / PAT_annualized",
+        "period_type": "both",
+        "version": "v1",
+    },
+    "peg_ratio": {
+        "category": "valuation",
+        "description": "Price/Earnings to Growth Ratio (PE Ratio / (Annual PAT Growth * 100))",
+        "formula": "PE_Ratio / (PAT_Growth_pct * 100)",
+        "period_type": "both",
+        "version": "v1",
+    },
 }
 
 
 def get_fundamental_feature_names() -> List[str]:
-    """Return all 32 registered fundamental feature names."""
+    """Return all 54 registered fundamental feature names."""
     return list(FUNDAMENTAL_FEATURE_REGISTRY.keys())
 
 

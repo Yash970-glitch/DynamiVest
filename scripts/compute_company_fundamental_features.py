@@ -26,21 +26,22 @@ def compute_for_company(symbol: str = "TCS"):
     try:
         company_id = loader.get_company_id(symbol)
 
-        # 1. Fetch raw financial statement records
-        df_inc, df_bal, df_cf = loader.fetch_financial_statements(company_id=company_id)
+        # 1. Fetch raw financial statement records & price history
+        df_inc, df_bal, df_cf, df_prices = loader.fetch_financial_statements(company_id=company_id)
 
         if df_inc.empty:
             print(f"❌ No financial statement records found for {symbol}.")
             return
 
-        print(f"Statements retrieved from DB        : {len(df_inc)} P&L, {len(df_bal)} BS, {len(df_cf)} CF")
+        print(f"Statements retrieved from DB        : {len(df_inc)} P&L, {len(df_bal)} BS, {len(df_cf)} CF, {len(df_prices)} Prices")
 
-        # 2. Compute 32 fundamental features using Vectorized Engine
+        # 2. Compute 54 fundamental features using Vectorized Engine
         start_t = time.time()
         features_df = FundamentalFeatureEngine.compute_all_features(
             df_income=df_inc,
             df_balance=df_bal,
             df_cashflow=df_cf,
+            df_prices=df_prices,
             calculation_version="v1"
         )
         calc_t = time.time() - start_t

@@ -34,9 +34,9 @@ def main():
 
     companies = fetch_all_companies()
     print(f"Total Companies to Process : {len(companies)}")
-    print("Features per Statement     : 32 Features across 5 Groups (v1)")
+    print("Features per Statement     : 54 Features across 7 Groups (v1)")
     print("Period Types               : Quarterly (QoQ, YoY, TTM) & Annual")
-    print("Source of Truth            : income_statement, balance_sheet, cash_flow_statement")
+    print("Source of Truth            : income_statement, balance_sheet, cash_flow_statement, price_history")
     print()
 
     conn = get_connection()
@@ -51,7 +51,7 @@ def main():
 
     for idx, (company_id, symbol) in enumerate(companies, 1):
         try:
-            df_inc, df_bal, df_cf = loader.fetch_financial_statements(company_id=company_id)
+            df_inc, df_bal, df_cf, df_prices = loader.fetch_financial_statements(company_id=company_id)
 
             if df_inc.empty:
                 print(f"[{idx:>3}/{len(companies)}] ⚠️ {symbol}: No financial statement records found.")
@@ -61,6 +61,7 @@ def main():
                 df_income=df_inc,
                 df_balance=df_bal,
                 df_cashflow=df_cf,
+                df_prices=df_prices,
                 calculation_version="v1"
             )
 
