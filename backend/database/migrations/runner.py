@@ -27,6 +27,8 @@ MIGRATION_TABLE_MAP = {
     "004_create_technical_features.sql": "technical_features",
     "005_create_fundamental_features.sql": "fundamental_features",
     "006_create_market_features.sql": "market_index_features",
+    "007_extend_fundamental_features.sql": "fundamental_features",
+    "008_technical_forecast_evaluations.sql": "technical_forecast_evaluations",
 }
 
 
