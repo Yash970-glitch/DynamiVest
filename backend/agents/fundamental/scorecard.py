@@ -233,22 +233,22 @@ class FundamentalScorecardEngine:
 
         if overall_score >= 82.0:
             grade = "A+"
-            narrative = "Elite Quality Compounder (Outstanding Profitability, Debt-Free, Pristine Cash Quality)"
+            narrative = "Superior Fundamental Quality (High Return on Capital, Low Gearing, Strong Cash Generation)"
         elif overall_score >= 70.0:
             grade = "A"
-            narrative = "High Quality Business (Strong Moat, Robust Balance Sheet, Reliable Cash Flow)"
+            narrative = "High Fundamental Quality (Strong Return on Capital, Sound Balance Sheet, Reliable Cash Flow)"
         elif overall_score >= 58.0:
             grade = "B+"
-            narrative = "Sound Operating Business (Good Fundamental Strength, Minor Weakness in Growth or Solvency)"
+            narrative = "Sound Operating Business (Good Fundamental Strength, Minor Growth or Leverage Trade-offs)"
         elif overall_score >= 46.0:
             grade = "B"
             narrative = "Moderate Quality (Average Margins, Moderate Leverage or Accrual Fluctuations)"
         elif overall_score >= 34.0:
             grade = "C"
-            narrative = "Vulnerable / Stressed Fundamentals (Low Return on Capital, Elevated Debt or Weak Cash Conversion)"
+            narrative = "Vulnerable Fundamentals (Subdued Return on Capital, Elevated Debt or Weak Cash Conversion)"
         else:
             grade = "D"
-            narrative = "Distressed / High Fundamental Risk (Loss-Making, High Debt Burden, or Severe Working Capital Drag)"
+            narrative = "Distressed / High Fundamental Risk (Operating Losses, High Debt Burden, or Severe Working Capital Drag)"
 
         return FundamentalPillarsScorecard(
             growth_score=round(growth_score, 1),

@@ -68,9 +68,9 @@ class StatementAnalyzer:
         # Determine Primary Driver of ROE
         # If leverage > 2.5 and asset turnover < 0.8, leverage driven; if net_margin > 0.15, margin driven
         if leverage > 3.0 and net_margin < 0.08:
-            primary_driver = "Financial Leverage Driven (High Debt Reliance)"
+            primary_driver = "Financial Leverage Driven (Balance Sheet Gearing)"
         elif net_margin >= 0.18:
-            primary_driver = "High Net Profit Margin Driven (Pricing Power / Moat)"
+            primary_driver = "High Operating & Net Profit Margin Driven"
         elif asset_turnover >= 1.50:
             primary_driver = "Asset Velocity Driven (High Operating Efficiency)"
         else:

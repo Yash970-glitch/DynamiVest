@@ -127,6 +127,22 @@ class ForensicAccountingAnalyzer:
         else:
             f_class = "Weak / Deteriorating Financial Health (Score 0-4)"
 
+        failed_items = []
+        if not p1: failed_items.append("Negative ROA")
+        if not p2: failed_items.append("Negative Operating Cash Flow")
+        if not p3: failed_items.append("ROA Decreased YoY")
+        if not p4: failed_items.append("Operating Cash Flow Lagged Net Income")
+        if not p5: failed_items.append("Higher Balance Sheet Leverage")
+        if not p6: failed_items.append("Lower Current Ratio")
+        if not p7: failed_items.append("Share Dilution >2%")
+        if not p8: failed_items.append("Gross Margin Compression")
+        if not p9: failed_items.append("Asset Turnover Declined")
+
+        if not failed_items:
+            pio_summary = f"Company satisfies all 9 of 9 Piotroski financial health criteria."
+        else:
+            pio_summary = f"Company satisfies {f_score} of 9 Piotroski criteria. Unmet: {', '.join(failed_items)}."
+
         piotroski = PiotroskiFScore(
             total_score=f_score,
             positive_roa=p1,
@@ -139,6 +155,7 @@ class ForensicAccountingAnalyzer:
             higher_gross_margin=p8,
             higher_asset_turnover=p9,
             health_classification=f_class,
+            evaluation_summary=pio_summary,
         )
 
         # ---------------------------------------------------------------------

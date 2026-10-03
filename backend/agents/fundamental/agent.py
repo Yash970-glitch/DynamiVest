@@ -3,7 +3,8 @@ Fundamental Analysis Agent - Master Orchestrator
 
 Coordinates data extraction from financial statements, fundamental feature stores,
 DuPont return decomposition, Piotroski forensic auditing, dynamic peer benchmarking,
-and 5-pillar scorecard synthesis.
+Cash Conversion Bridge (PAT -> CFO -> FCF), Cost Structure & Operating Leverage,
+Cross-Statement Triangulation, Macro Sector & Market Benchmarking, and 5-Pillar Scorecard.
 
 Strict Guardrail:
 Produces quantitative fundamental evidence and quality assessments for the Reasoning Agent.
@@ -21,6 +22,12 @@ from backend.agents.fundamental.schema import (
     DuPontAnalysis,
     ForensicAccountingChecks,
     PeerBenchmarkAnalysis,
+    CashConversionBridge,
+    CostStructureAndMargins,
+    CrossStatementTriangulation,
+    MarketAndSectorComparison,
+    DataQualityAudit,
+    DataDiagnosticRequest,
     FundamentalPillarsScorecard,
     ExecutiveFundamentalSynthesis,
     FundamentalAnalysisReport,
@@ -29,6 +36,11 @@ from backend.agents.fundamental.statement_analyzer import StatementAnalyzer
 from backend.agents.fundamental.forensics import ForensicAccountingAnalyzer
 from backend.agents.fundamental.peer_benchmark import PeerBenchmarkEngine
 from backend.agents.fundamental.scorecard import FundamentalScorecardEngine
+from backend.agents.fundamental.cash_flow_bridge import CashFlowBridgeEngine
+from backend.agents.fundamental.cost_structure import CostStructureAnalyzer
+from backend.agents.fundamental.cross_statement import CrossStatementTriangulator
+from backend.agents.fundamental.market_sector_benchmark import MarketSectorBenchmarkEngine
+from backend.agents.fundamental.data_quality import DataQualityAuditor
 
 
 class FundamentalAnalysisAgent:
@@ -41,6 +53,7 @@ class FundamentalAnalysisAgent:
         self._external_conn = connection is not None
         self._connection = connection
         self.peer_engine = PeerBenchmarkEngine(connection=connection)
+        self.macro_engine = MarketSectorBenchmarkEngine(connection=connection)
 
     @property
     def connection(self):
@@ -50,7 +63,7 @@ class FundamentalAnalysisAgent:
 
     def analyze(self, symbol: str) -> Optional[FundamentalAnalysisReport]:
         """
-        Execute full fundamental and forensic analysis for a given company ticker.
+        Execute full fundamental, forensic, and cross-statement analysis for a given company ticker.
         """
         clean_sym = symbol.strip().upper()
         norm_query = "".join(c for c in clean_sym.lower() if c.isalnum())
@@ -103,9 +116,9 @@ class FundamentalAnalysisAgent:
             )
             inc_cols = [desc[0] for desc in cursor.description]
             inc_rows = cursor.fetchall()
-            df_inc_a = pd.DataFrame(inc_rows, columns=inc_cols) if inc_rows else pd.DataFrame()
+            df_inc_a = pd.DataFrame(inc_rows, columns=inc_cols)
 
-            # 3. Fetch Balance Sheet Statements
+            # 3. Fetch Multi-Year Balance Sheets
             cursor.execute(
                 """
                 SELECT *
@@ -117,9 +130,9 @@ class FundamentalAnalysisAgent:
             )
             bal_cols = [desc[0] for desc in cursor.description]
             bal_rows = cursor.fetchall()
-            df_bal_a = pd.DataFrame(bal_rows, columns=bal_cols) if bal_rows else pd.DataFrame()
+            df_bal_a = pd.DataFrame(bal_rows, columns=bal_cols)
 
-            # 4. Fetch Cash Flow Statements
+            # 4. Fetch Multi-Year Cash Flow Statements
             cursor.execute(
                 """
                 SELECT *
@@ -131,9 +144,9 @@ class FundamentalAnalysisAgent:
             )
             cf_cols = [desc[0] for desc in cursor.description]
             cf_rows = cursor.fetchall()
-            df_cf_a = pd.DataFrame(cf_rows, columns=cf_cols) if cf_rows else pd.DataFrame()
+            df_cf_a = pd.DataFrame(cf_rows, columns=cf_cols)
 
-            # 5. Fetch Fundamental Features
+            # 5. Fetch Multi-Year Precomputed Fundamental Features
             cursor.execute(
                 """
                 SELECT *
@@ -145,7 +158,7 @@ class FundamentalAnalysisAgent:
             )
             feat_cols = [desc[0] for desc in cursor.description]
             feat_rows = cursor.fetchall()
-            df_feat_a = pd.DataFrame(feat_rows, columns=feat_cols) if feat_rows else pd.DataFrame()
+            df_feat_a = pd.DataFrame(feat_rows, columns=feat_cols)
 
             # 6. Fetch Latest Close Price
             cursor.execute(
@@ -166,6 +179,8 @@ class FundamentalAnalysisAgent:
 
         if df_inc_a.empty and df_feat_a.empty:
             return None
+
+        all_diagnostics: List[DataDiagnosticRequest] = []
 
         # ---------------------------------------------------------------------
         # 3. Execute Analytical Components
@@ -189,7 +204,61 @@ class FundamentalAnalysisAgent:
             industry_name=ind_name,
         )
 
-        # D. 5-Pillar Scorecard & Health Grade
+        # D. Cash Conversion Bridge (PAT -> CFO -> FCF)
+        cash_bridge, d_cf = CashFlowBridgeEngine.analyze(
+            df_inc_annual=df_inc_a,
+            df_bal_annual=df_bal_a,
+            df_cf_annual=df_cf_a,
+            is_financial=is_financial,
+        )
+        all_diagnostics.extend(d_cf)
+
+        # E. Cost Structure & Operating Leverage
+        cost_structure, d_cs = CostStructureAnalyzer.analyze(
+            df_inc_annual=df_inc_a,
+            is_financial=is_financial,
+        )
+        all_diagnostics.extend(d_cs)
+
+        # F. Cross-Statement Consistency Triangulation
+        cross_statement, d_cst = CrossStatementTriangulator.analyze(
+            df_inc_annual=df_inc_a,
+            df_bal_annual=df_bal_a,
+            df_cf_annual=df_cf_a,
+            is_financial=is_financial,
+        )
+        all_diagnostics.extend(d_cst)
+
+        # G. Macro Sector & Broad Market Benchmarking
+        latest_feat = df_feat_a.iloc[-1] if not df_feat_a.empty else pd.Series()
+        t_roe = self._float(latest_feat.get("roe"))
+        t_pat_m = self._float(latest_feat.get("pat_margin"))
+        t_rev_g = self._float(latest_feat.get("revenue_yoy_growth"))
+        t_pe = self._float(latest_feat.get("pe_ratio"))
+
+        market_sector, d_ms = self.macro_engine.benchmark_macro_context(
+            company_id=company_id,
+            sector_id=sec_id,
+            sector_name=sec_name,
+            target_roe=t_roe,
+            target_pat_margin=t_pat_m,
+            target_rev_growth=t_rev_g,
+            target_pe=t_pe,
+        )
+        all_diagnostics.extend(d_ms)
+
+        # H. Data Quality & Metric Reconciliation Audit
+        data_quality, d_dq = DataQualityAuditor.audit(
+            df_inc_annual=df_inc_a,
+            df_bal_annual=df_bal_a,
+            df_cf_annual=df_cf_a,
+            df_feat_annual=df_feat_a,
+            dupont=dupont,
+            is_financial=is_financial,
+        )
+        all_diagnostics.extend(d_dq)
+
+        # I. 5-Pillar Scorecard & Health Grade
         scorecard = FundamentalScorecardEngine.compute_scorecard(
             df_feat_annual=df_feat_a,
             piotroski_score=forensics.piotroski.total_score,
@@ -197,13 +266,18 @@ class FundamentalAnalysisAgent:
             is_financial=is_financial,
         )
 
-        # E. Executive Research Synthesis
+        # J. Executive Research Synthesis
         synthesis = self._synthesize_fundamental_verdict(
             company_name=company_name,
             scorecard=scorecard,
             forensics=forensics,
             dupont=dupont,
             peer_benchmark=peer_benchmark,
+            cash_bridge=cash_bridge,
+            cost_structure=cost_structure,
+            cross_statement=cross_statement,
+            market_sector=market_sector,
+            data_quality=data_quality,
             df_feat_a=df_feat_a,
             is_financial=is_financial,
         )
@@ -227,8 +301,14 @@ class FundamentalAnalysisAgent:
             dupont_analysis=dupont,
             forensics=forensics,
             peer_benchmark=peer_benchmark,
+            cash_conversion_bridge=cash_bridge,
+            cost_structure=cost_structure,
+            cross_statement=cross_statement,
+            market_sector_benchmark=market_sector,
             scorecard=scorecard,
             synthesis=synthesis,
+            data_quality=data_quality,
+            diagnostic_requests=all_diagnostics,
             analysis_timestamp=datetime.now(),
         )
 
@@ -239,6 +319,11 @@ class FundamentalAnalysisAgent:
         forensics: ForensicAccountingChecks,
         dupont: DuPontAnalysis,
         peer_benchmark: PeerBenchmarkAnalysis,
+        cash_bridge: CashConversionBridge,
+        cost_structure: CostStructureAndMargins,
+        cross_statement: CrossStatementTriangulation,
+        market_sector: MarketAndSectorComparison,
+        data_quality: DataQualityAudit,
         df_feat_a: pd.DataFrame,
         is_financial: bool,
     ) -> ExecutiveFundamentalSynthesis:
@@ -248,66 +333,88 @@ class FundamentalAnalysisAgent:
         strengths: List[str] = []
         weaknesses: List[str] = []
         risks: List[str] = []
-        catalysts: List[str] = []
 
-        # 1. Strengths
-        if scorecard.profitability_score >= 75.0:
-            strengths.append(f"Exceptional profitability profile (Profitability Score: {scorecard.profitability_score}/100) with robust return on capital.")
-        if scorecard.solvency_score >= 80.0:
-            strengths.append(f"Pristine balance sheet strength ({'Virtually Debt-Free' if not is_financial else 'Robust Capital Adequacy'}) with high solvency safety.")
+        # Synthesize Strengths
+        if scorecard.profitability_score >= 80:
+            strengths.append(f"High capital profitability (Score {scorecard.profitability_score}/100) anchored by {dupont.primary_roe_driver}.")
+        if scorecard.solvency_score >= 85:
+            strengths.append(f"Sound balance sheet structure with minimal gearing risk (Solvency Score {scorecard.solvency_score}/100).")
+        if cash_bridge.conversion_quality_tier and "High Cash" in cash_bridge.conversion_quality_tier:
+            strengths.append("Reliable cash conversion: Operating cash flow reliably funds capital expenditures.")
         if forensics.piotroski.total_score >= 8:
-            strengths.append(f"Outstanding Piotroski F-Score ({forensics.piotroski.total_score}/9), confirming broad-based fundamental momentum.")
-        for sig in forensics.positive_quality_signals:
-            strengths.append(sig)
+            strengths.append(f"Strong Piotroski F-Score ({forensics.piotroski.total_score}/9) reflecting broad financial criteria satisfaction.")
+        for p_sig in forensics.positive_quality_signals:
+            if len(strengths) < 5:
+                strengths.append(p_sig)
 
-        # 2. Weaknesses
-        if scorecard.growth_score < 45.0:
-            weaknesses.append(f"Sluggish revenue or profit growth trajectory (Growth Score: {scorecard.growth_score}/100).")
-        if scorecard.cash_flow_quality_score < 45.0:
-            weaknesses.append("Cash flow generation lags reported accounting net income, indicating potential working capital friction.")
-        if scorecard.valuation_attractiveness_score < 35.0:
-            weaknesses.append("Valuation multiples trade at an elevated premium relative to historical growth rates.")
+        # Synthesize Weaknesses
+        if scorecard.growth_score < 50:
+            weaknesses.append("Top-line revenue or operating profit growth has decelerated.")
+        if cost_structure.margin_headwinds:
+            weaknesses.extend(cost_structure.margin_headwinds[:2])
+        if cross_statement.revenue_receivables_cfo_state != "Consistent":
+            weaknesses.append(f"Cross-statement observation: {cross_statement.revenue_receivables_cfo_state}.")
+        if scorecard.valuation_attractiveness_score < 40:
+            weaknesses.append("Valuation multiples trade at a premium relative to historical averages.")
 
-        # 3. Critical Risks & Red Flags
-        for rf in forensics.red_flags:
-            risks.append(rf)
+        # Synthesize Critical Risks
+        if forensics.red_flags:
+            risks.extend(forensics.red_flags)
+        if cross_statement.triangulation_flags:
+            for tf in cross_statement.triangulation_flags:
+                if "Warning" in tf or "surged" in tf or "lagging" in tf:
+                    risks.append(tf)
+
         if not risks:
-            risks.append("No acute forensic red flags, aggressive accruals, or solvency stress detected.")
+            risks.append("Market competition, industry cyclicality, and macroeconomic demand sensitivity.")
 
-        # 4. Earnings Sustainability & Verdict
-        if scorecard.overall_fundamental_score >= 80.0:
-            bias = "High Quality Compounder"
-            verdict = f"{company_name} demonstrates Grade {scorecard.health_grade} fundamental quality with elite capital efficiency and pristine balance sheet health."
-            sustainability = "Earnings are heavily backed by cash flows, durable operating margins, and strong competitive moats."
-        elif scorecard.overall_fundamental_score >= 65.0:
-            bias = "Sound Business"
-            verdict = f"{company_name} maintains Grade {scorecard.health_grade} solid fundamentals with reliable core profitability and manageable leverage."
-            sustainability = "Core operating earnings are sustainable, with stable return metrics relative to industry peers."
-        elif scorecard.overall_fundamental_score >= 48.0:
-            bias = "Average / Fair Quality"
-            verdict = f"{company_name} exhibits Grade {scorecard.health_grade} moderate financial health with mixed profitability and growth dynamics."
-            sustainability = "Earnings are moderately sensitive to business-cycle fluctuations and working-capital cycles."
+        # Overall Fundamental Bias (Evidence-based terminology)
+        if scorecard.health_grade in ["A+", "A"]:
+            bias = "High Fundamental Quality"
+            headline = f"{company_name} demonstrates strong return on capital, robust balance sheet strength, and solid cash conversion."
+        elif scorecard.health_grade in ["B+", "B"]:
+            bias = "Sound Business with Specific Monitoring Areas"
+            headline = f"{company_name} exhibits resilient operating metrics with stable core earnings, though requires monitoring on margin and working capital trends."
+        elif scorecard.health_grade == "C":
+            bias = "Vulnerable Fundamentals"
+            headline = f"{company_name} displays subdued return on capital and elevated debt or working capital friction."
         else:
-            bias = "Stressed / High Risk"
-            verdict = f"{company_name} reflects Grade {scorecard.health_grade} vulnerable fundamentals requiring close monitoring of debt obligations and cash conversion."
-            sustainability = "Reported earnings face headwind from elevated finance costs, margin compression, or weak cash generation."
+            bias = "Distressed / High Risk Profile"
+            headline = f"{company_name} shows significant fundamental deterioration and elevated solvency or earnings-quality risks."
 
-        # Catalysts
-        if dupont.primary_roe_driver:
-            catalysts.append(f"ROE Driver: {dupont.primary_roe_driver}.")
-        catalysts.append(f"Industry Benchmark: {peer_benchmark.competitive_advantage_summary}")
-
-        return ExecutiveFundamentalSynthesis(
-            headline_verdict=verdict,
-            overall_fundamental_bias=bias,
-            key_strengths=strengths[:4],
-            key_weaknesses=weaknesses[:3] if weaknesses else ["No critical operational bottlenecks identified."],
-            critical_risks=risks[:4],
-            earnings_sustainability_assessment=sustainability,
-            catalysts_to_watch=catalysts[:3],
+        sustainability = (
+            f"Earnings quality is classified as {forensics.accrual_quality}. "
+            f"{cash_bridge.conversion_drivers_narrative} "
+            f"{cost_structure.margin_sustainability_summary}"
         )
 
+        catalysts = [
+            "Quarterly revenue and operating profit margin trajectory",
+            "Working capital efficiency and Free Cash Flow generation",
+            "Comparative positioning vs industry peer group medians",
+        ]
+
+        return ExecutiveFundamentalSynthesis(
+            headline_verdict=headline,
+            overall_fundamental_bias=bias,
+            key_strengths=strengths,
+            key_weaknesses=weaknesses,
+            critical_risks=risks,
+            earnings_sustainability_assessment=sustainability,
+            catalysts_to_watch=catalysts,
+        )
+
+    @staticmethod
+    def _float(val: Any) -> Optional[float]:
+        if val is None or pd.isna(val):
+            return None
+        try:
+            return float(val)
+        except (ValueError, TypeError):
+            return None
+
     def close(self):
+        self.peer_engine.close()
+        self.macro_engine.close()
         if not self._external_conn and self._connection:
             self._connection.close()
-        self.peer_engine.close()

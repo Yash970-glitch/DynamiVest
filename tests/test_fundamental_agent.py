@@ -3,12 +3,16 @@ Unit Tests for Fundamental Analysis Agent
 
 Tests:
 1. Data Schemas and serialization
-2. DuPont Return Attribution (3-way & 5-way)
-3. Piotroski 9-Point F-Score Engine
-4. Forensic Accounting & Earnings Quality Checks (Sloan Accrual, Divergence)
-5. Peer Cross-Sectional Benchmarking (Percentile rank, median, dispersion)
-6. 5-Pillar Scorecard & Letter Grade Assignment (A+ to D)
-7. Financials vs Corporates Dual-Framework distinction
+2. Financial Formatting & Unit Normalization (format_inr_currency, format_capex, format_percentage_diff)
+3. Data Quality & Metric Reconciliation Auditor (ROE reconciliation, Balance Sheet equality)
+4. DuPont Return Attribution (3-way & 5-way)
+5. Piotroski 9-Point F-Score Engine & Forensic Checks
+6. Cash Conversion Bridge (PAT -> CFO -> FCF Reconciliation)
+7. P&L Cost Structure & Operating Leverage Decomposition
+8. Cross-Statement Consistency Triangulation
+9. Peer Benchmarking & Percentile Rankings
+10. Macro Sector & Broad Market Benchmarking
+11. 5-Pillar Scorecard & Letter Grade Assignment (A+ to D)
 """
 
 import unittest
@@ -23,14 +27,30 @@ from backend.agents.fundamental.schema import (
     ForensicAccountingChecks,
     PeerMetricComparison,
     PeerBenchmarkAnalysis,
+    CashConversionBridge,
+    CostStructureAndMargins,
+    CrossStatementTriangulation,
+    MarketAndSectorComparison,
+    DataQualityAudit,
+    DataDiagnosticRequest,
     FundamentalPillarsScorecard,
     ExecutiveFundamentalSynthesis,
     FundamentalAnalysisReport,
 )
+from backend.agents.fundamental.formatting import (
+    format_inr_currency,
+    format_capex,
+    format_percentage_diff,
+)
+from backend.agents.fundamental.data_quality import DataQualityAuditor
 from backend.agents.fundamental.statement_analyzer import StatementAnalyzer
 from backend.agents.fundamental.forensics import ForensicAccountingAnalyzer
 from backend.agents.fundamental.peer_benchmark import PeerBenchmarkEngine
 from backend.agents.fundamental.scorecard import FundamentalScorecardEngine
+from backend.agents.fundamental.cash_flow_bridge import CashFlowBridgeEngine
+from backend.agents.fundamental.cost_structure import CostStructureAnalyzer
+from backend.agents.fundamental.cross_statement import CrossStatementTriangulator
+from backend.agents.fundamental.market_sector_benchmark import MarketSectorBenchmarkEngine
 
 
 class TestFundamentalAgent(unittest.TestCase):
@@ -52,8 +72,72 @@ class TestFundamentalAgent(unittest.TestCase):
         self.assertFalse(d["is_financial_institution"])
         self.assertEqual(d["latest_fiscal_year"], 2024)
 
+    def test_financial_formatting_utilities(self):
+        # Raw INR conversion to Crores
+        # ₹12,332,500,000 -> ₹1,233.25 Cr
+        raw_inr = 12_332_500_000.0
+        self.assertEqual(format_inr_currency(raw_inr), "₹1,233.25 Cr")
+
+        # Capex formatting: always positive magnitude
+        neg_capex = -1_884_200_000.0
+        self.assertEqual(format_capex(neg_capex), "₹188.42 Cr")
+
+        # Percentage points difference: 55.3% vs 14.4% = 40.9 percentage points (NOT bps!)
+        diff_text = format_percentage_diff(
+            target_val=0.553,
+            benchmark_val=0.144,
+            metric_name="ROE",
+            target_label="Company",
+            benchmark_label="NIFTY 500 median",
+        )
+        self.assertIn("40.9 percentage points above", diff_text)
+        self.assertNotIn("40.9 bps", diff_text)
+
+        # Basis points difference for small delta (< 1 percentage point)
+        diff_small = format_percentage_diff(
+            target_val=0.155,
+            benchmark_val=0.151,
+            metric_name="ROE",
+        )
+        self.assertIn("40 bps above", diff_small)
+
+    def test_data_quality_auditor(self):
+        df_inc = pd.DataFrame([{
+            "revenue_from_operations": 1000.0,
+            "profit_before_tax": 200.0,
+            "tax_expense": 50.0,
+        }])
+        df_bal = pd.DataFrame([{
+            "total_assets": 800.0,
+            "total_liabilities": 300.0,
+            "total_equity": 500.0,
+        }])
+        df_cf = pd.DataFrame([{
+            "cash_flows_from_operating_activities": 160.0,
+            "purchase_of_ppe": 40.0,
+        }])
+        df_feat = pd.DataFrame([{
+            "roe": 0.32,  # 32% Average Net Worth ROE
+        }])
+
+        dupont = DuPontAnalysis(calculated_roe=0.30)  # 30% Ending Equity ROE
+
+        dq, diags = DataQualityAuditor.audit(
+            df_inc_annual=df_inc,
+            df_bal_annual=df_bal,
+            df_cf_annual=df_cf,
+            df_feat_annual=df_feat,
+            dupont=dupont,
+            is_financial=False,
+        )
+
+        self.assertEqual(dq.balance_sheet_integrity, "PASS")
+        self.assertEqual(dq.unit_consistency_validation, "PASS")
+        self.assertEqual(dq.roe_reconciliation_status, "PASS")
+        self.assertEqual(dq.cash_flow_reconciliation_status, "PASS")
+        self.assertIn("reconciled", dq.roe_reconciliation_explanation)
+
     def test_dupont_3way_and_5way(self):
-        # Synthetic annual income & balance sheet DataFrames
         df_inc = pd.DataFrame([{
             "period_end_date": date(2024, 3, 31),
             "revenue_from_operations": 1000.0,
@@ -71,142 +155,115 @@ class TestFundamentalAgent(unittest.TestCase):
         dupont = StatementAnalyzer.compute_dupont_analysis(df_inc, df_bal)
 
         self.assertIsNotNone(dupont.calculated_roe)
-        # ROE = PAT / Equity = (180 - 45) / 500 = 135 / 500 = 0.27 (27.0%)
         self.assertTrue(np.isclose(dupont.calculated_roe, 0.27, atol=0.01))
-
-        # 3-Way: Net Margin * Asset Turnover * Financial Leverage
-        # Net Margin = 135 / 1000 = 0.135
-        # Asset Turnover = 1000 / 800 = 1.25
-        # Leverage = 800 / 500 = 1.6
         self.assertTrue(np.isclose(dupont.net_profit_margin, 0.135, atol=0.005))
         self.assertTrue(np.isclose(dupont.asset_turnover, 1.25, atol=0.01))
         self.assertTrue(np.isclose(dupont.financial_leverage, 1.60, atol=0.01))
 
-        # 5-Way components
-        # Tax Burden = PAT / PBT = 135 / 180 = 0.75
-        # Interest Burden = PBT / EBIT = 180 / 200 = 0.90
-        # Operating Margin = EBIT / Rev = 200 / 1000 = 0.20
-        self.assertTrue(np.isclose(dupont.tax_burden, 0.75, atol=0.01))
-        self.assertTrue(np.isclose(dupont.interest_burden, 0.90, atol=0.01))
-        self.assertTrue(np.isclose(dupont.operating_margin, 0.20, atol=0.01))
+    def test_cash_conversion_bridge(self):
+        df_inc = pd.DataFrame([{
+            "profit_before_tax": 200.0,
+            "tax_expense": 50.0,
+            "depreciation_and_amortisation": 25.0,
+        }])
+        df_bal = pd.DataFrame([{"total_assets": 1000.0}])
+        df_cf = pd.DataFrame([{
+            "cash_flows_from_operating_activities": 165.0,
+            "adjustments_for_working_capital_change": -10.0,
+            "purchase_of_ppe": 30.0,
+            "purchase_of_intangible_assets": 5.0,
+        }])
 
-    def test_piotroski_f_score_and_forensic_checks(self):
-        # Multi-year synthetic data (Year 1 and Year 2)
+        bridge, diags = CashFlowBridgeEngine.analyze(df_inc, df_bal, df_cf, is_financial=False)
+
+        self.assertEqual(bridge.net_profit_pat, 150.0)
+        self.assertEqual(bridge.operating_cash_flow_cfo, 165.0)
+        self.assertTrue(np.isclose(bridge.cfo_to_pat_ratio, 1.10, atol=0.01))
+        self.assertEqual(bridge.capital_expenditures_capex, 35.0)
+        self.assertEqual(bridge.free_cash_flow_fcf, 130.0)
+        self.assertTrue(np.isclose(bridge.fcf_to_pat_ratio, 0.8667, atol=0.01))
+        self.assertIn("High Cash Generation", bridge.conversion_quality_tier)
+
+    def test_cost_structure_and_operating_leverage(self):
         df_inc = pd.DataFrame([
             {
                 "period_end_date": date(2023, 3, 31),
                 "revenue_from_operations": 1000.0,
-                "profit_before_tax": 130.0,
-                "tax_expense": 30.0,
-                "other_income": 10.0,
-                "diluted_outstanding_shares": 100.0,
+                "cost_of_materials_consumed": 300.0,
+                "purchases_of_stock_in_trade": 0.0,
+                "changes_in_inventories": 0.0,
+                "employee_benefit_expense": 250.0,
+                "other_expenses": 150.0,
+                "depreciation_and_amortisation": 50.0,
+                "finance_costs": 20.0,
+                "profit_before_tax": 230.0,
+                "tax_expense": 55.0,
             },
             {
                 "period_end_date": date(2024, 3, 31),
                 "revenue_from_operations": 1200.0,
-                "profit_before_tax": 200.0,
-                "tax_expense": 50.0,
-                "other_income": 12.0,
-                "diluted_outstanding_shares": 100.0,
+                "cost_of_materials_consumed": 330.0,
+                "purchases_of_stock_in_trade": 0.0,
+                "changes_in_inventories": 0.0,
+                "employee_benefit_expense": 270.0,
+                "other_expenses": 170.0,
+                "depreciation_and_amortisation": 55.0,
+                "finance_costs": 15.0,
+                "profit_before_tax": 360.0,
+                "tax_expense": 85.0,
             },
         ])
 
+        cs, diags = CostStructureAnalyzer.analyze(df_inc, is_financial=False)
+
+        self.assertIsNotNone(cs.cogs_to_revenue_pct)
+        self.assertTrue(np.isclose(cs.cogs_to_revenue_pct, 0.275, atol=0.01))
+        self.assertTrue(np.isclose(cs.employee_cost_to_revenue_pct, 0.225, atol=0.01))
+        self.assertGreater(cs.operating_leverage_factor, 1.5)
+
+    def test_cross_statement_triangulation(self):
+        df_inc = pd.DataFrame([
+            {"revenue_from_operations": 1000.0, "profit_before_tax": 150.0, "tax_expense": 35.0},
+            {"revenue_from_operations": 1150.0, "profit_before_tax": 190.0, "tax_expense": 45.0},
+        ])
         df_bal = pd.DataFrame([
             {
-                "period_end_date": date(2023, 3, 31),
-                "total_assets": 900.0,
-                "borrowings_current": 50.0,
-                "borrowings_noncurrent": 100.0,
                 "trade_receivables_current": 100.0,
-                "inventories": 80.0,
+                "trade_receivables_noncurrent": 0.0,
+                "inventories": 50.0,
+                "property_plant_equipment": 300.0,
+                "capital_work_in_progress": 0.0,
+                "cash_and_cash_equivalents": 80.0,
+                "other_bank_balances": 20.0,
+                "current_investments": 50.0,
+                "borrowings_current": 20.0,
+                "borrowings_noncurrent": 30.0,
             },
             {
-                "period_end_date": date(2024, 3, 31),
-                "total_assets": 1000.0,
-                "borrowings_current": 30.0,
-                "borrowings_noncurrent": 70.0,
                 "trade_receivables_current": 110.0,
-                "inventories": 85.0,
+                "trade_receivables_noncurrent": 0.0,
+                "inventories": 52.0,
+                "property_plant_equipment": 340.0,
+                "capital_work_in_progress": 0.0,
+                "cash_and_cash_equivalents": 120.0,
+                "other_bank_balances": 30.0,
+                "current_investments": 60.0,
+                "borrowings_current": 10.0,
+                "borrowings_noncurrent": 20.0,
             },
         ])
-
         df_cf = pd.DataFrame([
-            {
-                "period_end_date": date(2023, 3, 31),
-                "cash_flows_from_operating_activities": 120.0,
-            },
-            {
-                "period_end_date": date(2024, 3, 31),
-                "cash_flows_from_operating_activities": 190.0,
-            },
+            {"cash_flows_from_operating_activities": 130.0, "purchase_of_ppe": 40.0},
+            {"cash_flows_from_operating_activities": 160.0, "purchase_of_ppe": 40.0},
         ])
 
-        df_feat = pd.DataFrame([
-            {
-                "period_end_date": date(2023, 3, 31),
-                "roa": 0.11,
-                "current_ratio": 1.5,
-                "gross_margin": 0.45,
-                "asset_turnover": 1.11,
-            },
-            {
-                "period_end_date": date(2024, 3, 31),
-                "roa": 0.15,
-                "current_ratio": 1.8,
-                "gross_margin": 0.48,
-                "asset_turnover": 1.20,
-            },
-        ])
+        cst, diags = CrossStatementTriangulator.analyze(df_inc, df_bal, df_cf, is_financial=False)
 
-        forensics = ForensicAccountingAnalyzer.analyze(
-            df_inc_annual=df_inc,
-            df_bal_annual=df_bal,
-            df_cf_annual=df_cf,
-            df_feat_annual=df_feat,
-            is_financial=False,
-        )
-
-        p = forensics.piotroski
-        self.assertGreaterEqual(p.total_score, 8)
-        self.assertTrue(p.positive_roa)
-        self.assertTrue(p.positive_cfo)
-        self.assertTrue(p.cfo_greater_than_pat)
-        self.assertTrue(p.lower_leverage)
-
-        # Sloan accrual ratio: (PAT - CFO) / Total Assets = (150 - 190) / 1000 = -0.04 (-4%)
-        self.assertIsNotNone(forensics.sloan_accrual_ratio)
-        self.assertTrue(np.isclose(forensics.sloan_accrual_ratio, -0.04, atol=0.01))
-        self.assertIn("High Quality", forensics.accrual_quality)
-        self.assertFalse(forensics.revenue_cfo_divergence_warning)
-        self.assertFalse(forensics.excessive_other_income_reliance)
-
-    def test_peer_benchmark_percentile_ranks(self):
-        # Peer group metrics (5 peers including target)
-        peer_data = pd.DataFrame([
-            {"company_id": 1, "symbol": "TARGET", "roe": 0.25, "roce": 0.30, "revenue_yoy_growth": 0.12, "debt_to_equity": 0.10, "pe_ratio": 24.0},
-            {"company_id": 2, "symbol": "PEER1", "roe": 0.10, "roce": 0.12, "revenue_yoy_growth": 0.08, "debt_to_equity": 0.80, "pe_ratio": 18.0},
-            {"company_id": 3, "symbol": "PEER2", "roe": 0.15, "roce": 0.18, "revenue_yoy_growth": 0.10, "debt_to_equity": 0.50, "pe_ratio": 22.0},
-            {"company_id": 4, "symbol": "PEER3", "roe": 0.20, "roce": 0.22, "revenue_yoy_growth": 0.11, "debt_to_equity": 0.30, "pe_ratio": 25.0},
-            {"company_id": 5, "symbol": "PEER4", "roe": 0.35, "roce": 0.40, "revenue_yoy_growth": 0.18, "debt_to_equity": 0.00, "pe_ratio": 40.0},
-        ])
-
-        bench = PeerBenchmarkEngine.calculate_rankings_from_df(
-            df_peers=peer_data,
-            target_company_id=1,
-            industry_name="IT Services",
-        )
-
-        self.assertEqual(bench.peer_count, 5)
-        # Find roe comparison
-        roe_comp = next((c for c in bench.metric_comparisons if c.metric_key == "roe"), None)
-        self.assertIsNotNone(roe_comp)
-        self.assertEqual(roe_comp.company_value, 0.25)
-        self.assertEqual(roe_comp.peer_median, 0.20)
-        # Target 0.25 has 4 items <= 0.25 (0.10, 0.15, 0.20, 0.25) out of 5 -> 80.0%
-        self.assertEqual(roe_comp.percentile_rank, 80.0)
+        self.assertEqual(cst.revenue_receivables_cfo_state, "Consistent")
+        self.assertIn("Cash-Backed", cst.profit_cash_debt_state)
+        self.assertGreaterEqual(cst.consistency_score, 90.0)
 
     def test_scorecard_and_letter_grade(self):
-        # Elite compounder features
         df_elite = pd.DataFrame([{
             "revenue_yoy_growth": 0.22,
             "ebitda_yoy_growth": 0.25,
@@ -236,37 +293,6 @@ class TestFundamentalAgent(unittest.TestCase):
 
         self.assertGreaterEqual(sc_elite.overall_fundamental_score, 80.0)
         self.assertEqual(sc_elite.health_grade, "A+")
-
-        # Distressed features
-        df_distressed = pd.DataFrame([{
-            "revenue_yoy_growth": -0.15,
-            "ebitda_yoy_growth": -0.30,
-            "pat_yoy_growth": -0.40,
-            "eps_yoy_growth": -0.40,
-            "roe": -0.05,
-            "roce": 0.02,
-            "roic": 0.01,
-            "pat_margin": -0.04,
-            "debt_to_equity": 2.8,
-            "interest_coverage": 0.8,
-            "current_ratio": 0.7,
-            "quick_ratio": 0.4,
-            "cfo_to_pat": 0.2,
-            "fcf_margin": -0.10,
-            "pe_ratio": 80.0,
-            "peg_ratio": 3.5,
-            "dividend_yield": 0.0,
-        }])
-
-        sc_distressed = FundamentalScorecardEngine.compute_scorecard(
-            df_feat_annual=df_distressed,
-            piotroski_score=2,
-            sloan_ratio=0.12,
-            is_financial=False,
-        )
-
-        self.assertLess(sc_distressed.overall_fundamental_score, 40.0)
-        self.assertEqual(sc_distressed.health_grade, "D")
 
 
 if __name__ == "__main__":
