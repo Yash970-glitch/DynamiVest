@@ -28,6 +28,12 @@ class YahooIndexAPI:
         "NIFCONDUR": "NIFTY_CONSR_DURBL.NS",
         "NIFOILGAS": "NIFTY_OIL_AND_GAS.NS",
         "INDVIX": "^INDIAVIX",
+        # Macro Commodities & FX
+        "GOLD": "GC=F",
+        "CRUDEOIL": "CL=F",
+        "COPPER": "HG=F",
+        "SILVER": "SI=F",
+        "USDINR": "USDINR=X",
     }
 
     def __init__(self, client: YahooClient | None = None):
@@ -37,8 +43,14 @@ class YahooIndexAPI:
         """Get mapped Yahoo Finance ticker for an index symbol."""
         return self.TICKER_MAP.get(index_symbol.upper().strip())
 
-    def get_historical_index_prices(self, index_symbol: str, range_period: str = "5y"):
-        """Fetch 5-year historical price candles for a market index from Yahoo Finance."""
+    def get_historical_index_prices(
+        self,
+        index_symbol: str,
+        range_period: str | None = "5y",
+        start: str | None = None,
+        end: str | None = None,
+    ):
+        """Fetch historical price candles for a market index from Yahoo Finance."""
         ticker = self.get_yahoo_ticker(index_symbol)
 
         if not ticker:
@@ -48,4 +60,6 @@ class YahooIndexAPI:
             symbol=ticker,
             range_period=range_period,
             interval="1d",
+            start=start,
+            end=end,
         )

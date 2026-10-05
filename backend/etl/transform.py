@@ -395,8 +395,8 @@ class Transformer:
                     continue
 
                 open_p = float(open_p)
-                high_p = float(high_p)
-                low_p = float(low_p)
+                high_p = max(float(high_p), float(open_p), float(close_p))
+                low_p = min(float(low_p), float(open_p), float(close_p))
                 close_p = float(close_p)
 
                 if open_p <= 0 or high_p <= 0 or low_p <= 0 or close_p <= 0:
@@ -459,8 +459,8 @@ class Transformer:
                 continue
 
             open_p = float(open_p)
-            high_p = float(high_p)
-            low_p = float(low_p)
+            high_p = max(float(high_p), float(open_p), float(close_p))
+            low_p = min(float(low_p), float(open_p), float(close_p))
             close_p = float(close_p)
 
             if open_p <= 0 or high_p <= 0 or low_p <= 0 or close_p <= 0:

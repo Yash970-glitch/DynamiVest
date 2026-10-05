@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """
 Fundamental Analysis Agent Verification CLI
 
