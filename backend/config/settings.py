@@ -6,8 +6,10 @@ import os
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 FINEDGE_API_KEY = os.getenv("FINEDGE_API_KEY")
+MARKETAUX_API_KEY = os.getenv("MARKETAUX_API_KEY")
 
 FINEDGE_BASE_URL = "https://data.finedgeapi.com/api/v1"
+MARKETAUX_BASE_URL = "https://api.marketaux.com/v1"
 REQUEST_TIMEOUT = 30
 
 # PostgreSQL Configuration
