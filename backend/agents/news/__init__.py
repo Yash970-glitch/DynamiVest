@@ -3,9 +3,12 @@ DynamiVest News Intelligence & Catalyst Agent Package
 """
 
 from backend.agents.news.schema import (
+    EntityImpact,
+    HistoricalReaction,
     NewsArticle,
     NewsEvent,
     CompanyNewsState,
+    MacroNewsImpactState,
     MarketNewsState,
     NewsIntelligenceReport,
 )
@@ -16,9 +19,12 @@ from backend.agents.news.agent import NewsIntelligenceAgent
 from backend.agents.news.service import NewsIntelligenceService
 
 __all__ = [
+    "EntityImpact",
+    "HistoricalReaction",
     "NewsArticle",
     "NewsEvent",
     "CompanyNewsState",
+    "MacroNewsImpactState",
     "MarketNewsState",
     "NewsIntelligenceReport",
     "EntityResolver",

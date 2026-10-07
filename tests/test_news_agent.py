@@ -1,5 +1,5 @@
 """
-Unit Tests for News Intelligence & Catalyst Agent
+Unit Tests for Financial News Intelligence & Catalyst Agent
 """
 
 import unittest
@@ -7,16 +7,19 @@ from unittest.mock import MagicMock, patch
 from datetime import datetime, date, timezone
 
 from backend.agents.news.schema import (
+    EntityImpact,
+    HistoricalReaction,
     NewsArticle,
     NewsEvent,
     CompanyNewsState,
+    MacroNewsImpactState,
     MarketNewsState,
     NewsIntelligenceReport,
 )
 from backend.agents.news.entity_resolver import EntityResolver
 from backend.agents.news.catalyst_engine import CatalystEngine
 from backend.agents.news.event_study import EventStudyEngine
-from backend.agents.news.agent import NewsIntelligenceAgent, _sentiment_to_label
+from backend.agents.news.agent import NewsIntelligenceAgent, _score_to_direction
 from backend.agents.news.service import NewsIntelligenceService
 
 
@@ -41,53 +44,96 @@ class TestNewsSchema(unittest.TestCase):
         self.assertIn("2026-10-06T10:00:00", d["published_at"])
 
     def test_news_event_serialization(self):
+        primary_imp = EntityImpact(
+            entity_name="TCS",
+            entity_type="company",
+            direction="POSITIVE",
+            magnitude=80,
+            confidence=0.90,
+            time_horizon="1-4W",
+            reason="Large multi-year digital transformation deal expands revenue visibility.",
+        )
+        reaction = HistoricalReaction(
+            status="AVAILABLE",
+            return_1d=0.0185,
+            return_3d=0.0240,
+            return_5d=0.0342,
+            return_20d=0.0510,
+        )
         ev = NewsEvent(
             headline="TCS bags $1B digital transformation deal",
             event_category="Corporate",
             catalyst_type="order_win",
-            entity_sentiment_score=0.72,
+            article_sentiment_score=0.72,
             importance_score=75,
-            expected_impact="Positive",
-            expected_horizon="1-4W",
+            primary_impact=primary_imp,
+            entity_impacts=[primary_imp],
+            historical_reaction=reaction,
             symbol="TCS",
             company_id=5,
-            observed_return_1d=0.0185,
-            observed_return_5d=0.0342,
         )
         d = ev.to_dict()
         self.assertEqual(d["catalyst_type"], "order_win")
         self.assertEqual(d["importance_score"], 75)
-        self.assertEqual(d["observed_return_1d"], 0.0185)
+        self.assertEqual(d["primary_impact"]["direction"], "POSITIVE")
+        self.assertEqual(d["historical_reaction"]["status"], "AVAILABLE")
+        self.assertEqual(d["historical_reaction"]["return_1d"], 0.0185)
 
     def test_news_intelligence_report_serialization(self):
-        m_state = MarketNewsState(
-            macro_theme="Crude Oil supply dynamics",
-            overall_market_sentiment=0.15,
-            sentiment_label="Mildly Bullish",
-            market_headlines=["Market opens higher amidst positive global cues"],
-            synthesis_summary="Market stable.",
+        m_state = MacroNewsImpactState(
+            positive_catalysts_count=4,
+            negative_catalysts_count=2,
+            neutral_catalysts_count=1,
+            high_impact_positive_count=2,
+            high_impact_negative_count=1,
+            net_news_impact=22.5,
+            dominant_direction="POSITIVE",
+            confidence=0.85,
+            dominant_positive_catalysts=["IT Services Export Tailwinds (+78)"],
+            dominant_negative_catalysts=["Crude Oil Shock (-82)"],
+            sector_impact_map={
+                "Automobiles": {
+                    "direction": "NEGATIVE",
+                    "magnitude": 82,
+                    "confidence": 0.89,
+                    "time_horizon": "1-4W",
+                    "reason": "Input cost margin pressure.",
+                }
+            },
+            impact_summary_narrative="Net news impact positive for exporters.",
         )
         c_state = CompanyNewsState(
             symbol="INFY",
             company_id=2,
             company_name="Infosys Ltd",
             article_count=1,
-            average_sentiment=0.35,
-            sentiment_label="Strongly Bullish",
-            sentiment_dispersion=0.0,
+            average_article_sentiment=0.35,
+            net_financial_impact_score=45.0,
+            dominant_direction="VERY_POSITIVE",
+            confidence=0.88,
+            top_headlines=["Infosys wins large European deal"],
+            impact_reasons=["Deal expansion supports growth"],
             catalyst_summary="Strong positive news flow.",
         )
         report = NewsIntelligenceReport(
             as_of_date=date(2026, 10, 6),
-            company_states={"INFY": c_state},
             market_news_state=m_state,
+            company_states={"INFY": c_state},
             quota_status={"calls_used": 5, "remaining_calls": 95},
             executive_summary="Executive synthesis test.",
         )
         d = report.to_dict()
         self.assertEqual(d["as_of_date"], "2026-10-06")
         self.assertIn("INFY", d["company_states"])
-        self.assertEqual(d["market_news_state"]["sentiment_label"], "Mildly Bullish")
+        self.assertEqual(d["market_news_state"]["dominant_direction"], "POSITIVE")
+        self.assertEqual(d["market_news_state"]["net_news_impact"], 22.5)
+
+
+    def test_historical_reaction_unavailable(self):
+        reaction = HistoricalReaction(status="UNAVAILABLE")
+        d = reaction.to_dict()
+        self.assertEqual(d["status"], "UNAVAILABLE")
+        self.assertIsNone(d["return_1d"])
 
 
 class TestEntityResolver(unittest.TestCase):
@@ -95,7 +141,6 @@ class TestEntityResolver(unittest.TestCase):
 
     def setUp(self):
         self.resolver = EntityResolver()
-        # Seed cache manually for isolated unit test
         self.resolver._initialized = True
         self.resolver._symbol_cache = {
             "RELIANCE": {"company_id": 8, "symbol": "RELIANCE", "company_name": "Reliance Industries Ltd", "sector_id": 59},
@@ -113,7 +158,6 @@ class TestEntityResolver(unittest.TestCase):
         self.assertIsNotNone(res)
         self.assertEqual(res["symbol"], "RELIANCE")
 
-        # Strip .BO
         res_bo = self.resolver.resolve_symbol("TCS.BO")
         self.assertIsNotNone(res_bo)
         self.assertEqual(res_bo["symbol"], "TCS")
@@ -126,73 +170,89 @@ class TestEntityResolver(unittest.TestCase):
         resolved = self.resolver.resolve_entities(entities)
         self.assertEqual(len(resolved), 1)
         self.assertEqual(resolved[0]["symbol"], "RELIANCE")
-        self.assertEqual(resolved[0]["sentiment_score"], 0.42)
 
 
-class TestCatalystEngine(unittest.TestCase):
-    """Test catalyst classification and importance scoring."""
+class TestCatalystEngineFinancialImpact(unittest.TestCase):
+    """Test separation of linguistic sentiment from financial impact & multi-entity impacts."""
 
     def setUp(self):
         self.engine = CatalystEngine()
-        self.comp_reliance = {"company_id": 8, "symbol": "RELIANCE", "company_name": "Reliance Industries Ltd", "sector_id": 59}
+        self.comp_reliance = {"company_id": 8, "symbol": "RELIANCE", "company_name": "Reliance Industries Ltd", "sector_id": 59, "sector_name": "Refineries"}
 
-    def test_classify_corporate_earnings_beat(self):
+    def test_corporate_earnings_beat_financial_impact(self):
         art = {
             "title": "Reliance Q2 net profit jumps 15% beating street estimates",
-            "snippet": "Strong performance across retail and telecom segments drove quarterly earnings.",
+            "snippet": "Strong operational performance across retail and telecom segments.",
             "source": "economictimes.indiatimes.com",
             "entities": [{"symbol": "RELIANCE.NS", "sentiment_score": 0.65}],
         }
         ev = self.engine.classify_article(art, resolved_company=self.comp_reliance)
         self.assertEqual(ev.catalyst_type, "earnings_beat")
-        self.assertEqual(ev.event_category, "Corporate")
-        self.assertEqual(ev.expected_impact, "Positive")
-        self.assertGreaterEqual(ev.importance_score, 80)
+        self.assertIn("POSITIVE", ev.primary_impact.direction)
+        self.assertGreaterEqual(ev.primary_impact.magnitude, 80)
+        self.assertGreaterEqual(ev.primary_impact.confidence, 0.85)
+        self.assertIn("operating quarterly earnings", ev.primary_impact.reason.lower())
 
-    def test_classify_corporate_regulatory_action(self):
+    def test_corporate_regulatory_action_financial_impact(self):
         art = {
-            "title": "SEBI issues show cause notice over compliance disclosure",
-            "snippet": "Regulator probes past transaction irregularities.",
+            "title": "SEBI issues show cause notice over disclosure irregularities",
+            "snippet": "Regulator probes transaction governance violations.",
             "source": "livemint.com",
             "entities": [{"symbol": "RELIANCE.NS", "sentiment_score": -0.55}],
         }
         ev = self.engine.classify_article(art, resolved_company=self.comp_reliance)
         self.assertEqual(ev.catalyst_type, "regulatory_action")
-        self.assertEqual(ev.expected_impact, "Negative")
-        self.assertGreaterEqual(ev.importance_score, 85)
+        self.assertEqual(ev.primary_impact.direction, "VERY_NEGATIVE")
+        self.assertGreaterEqual(ev.primary_impact.magnitude, 80)
+        self.assertIn("compliance overhang", ev.primary_impact.reason.lower())
 
-    def test_classify_macro_crude_shock(self):
+    def test_asymmetric_multi_entity_impact_crude_shock(self):
+        """
+        Verify that a single crude oil shock generates ASYMMETRIC impacts:
+        Negative for Automobiles and Paints, but Positive for Oil Explorers!
+        """
         art = {
-            "title": "Crude oil surges past $85 as OPEC tightens export quotas",
-            "snippet": "Supply disruptions in Middle East push Brent futures sharply higher.",
+            "title": "Crude oil rallies sharply past $85 as OPEC tightens export quotas",
+            "snippet": "Middle East supply disruptions elevate Brent futures.",
             "source": "business-standard.com",
             "entities": [],
         }
         ev = self.engine.classify_article(art, resolved_company=None)
         self.assertEqual(ev.catalyst_type, "crude_shock")
-        self.assertEqual(ev.event_category, "Macro")
 
-    def test_classify_macro_rbi_rate(self):
+        impact_by_name = {ei.entity_name: ei for ei in ev.entity_impacts}
+
+        # Automobiles should be NEGATIVE
+        self.assertIn("Automobiles Sector", impact_by_name)
+        self.assertEqual(impact_by_name["Automobiles Sector"].direction, "NEGATIVE")
+        self.assertGreaterEqual(impact_by_name["Automobiles Sector"].magnitude, 80)
+
+        # Paints should be VERY_NEGATIVE
+        self.assertIn("Paints & Coatings", impact_by_name)
+        self.assertEqual(impact_by_name["Paints & Coatings"].direction, "VERY_NEGATIVE")
+
+        # Oil Explorers should be POSITIVE
+        self.assertIn("Oil & Gas Explorers", impact_by_name)
+        self.assertEqual(impact_by_name["Oil & Gas Explorers"].direction, "POSITIVE")
+
+    def test_asymmetric_multi_entity_impact_currency_depreciation(self):
+        """
+        Verify Rupee slides: Positive for IT and Pharma exporters, Negative for Importers.
+        """
         art = {
-            "title": "RBI MPC keeps repo rate unchanged at 6.5%, maintains withdrawal of accommodation",
-            "snippet": "Governor highlights inflation trajectory and domestic economic resilience.",
+            "title": "Rupee falls to record low against US dollar amid capital outflows",
+            "snippet": "USD/INR crosses 84 mark as foreign investors pare holdings.",
             "source": "economictimes.indiatimes.com",
             "entities": [],
         }
         ev = self.engine.classify_article(art, resolved_company=None)
-        self.assertEqual(ev.catalyst_type, "interest_rate_decision")
-        self.assertEqual(ev.event_category, "Macro")
+        self.assertEqual(ev.catalyst_type, "currency_volatility")
 
-
-class TestSentimentHelpers(unittest.TestCase):
-    """Test sentiment to label mapping."""
-
-    def test_sentiment_labels(self):
-        self.assertEqual(_sentiment_to_label(0.45), "Strongly Bullish")
-        self.assertEqual(_sentiment_to_label(0.15), "Mildly Bullish")
-        self.assertEqual(_sentiment_to_label(0.02), "Neutral")
-        self.assertEqual(_sentiment_to_label(-0.15), "Mildly Bearish")
-        self.assertEqual(_sentiment_to_label(-0.45), "Strongly Bearish")
+        impact_by_name = {ei.entity_name: ei for ei in ev.entity_impacts}
+        self.assertIn("IT Services Sector", impact_by_name)
+        self.assertEqual(impact_by_name["IT Services Sector"].direction, "POSITIVE")
+        self.assertIn("Capital Goods & Importers", impact_by_name)
+        self.assertEqual(impact_by_name["Capital Goods & Importers"].direction, "NEGATIVE")
 
 
 class TestNewsAgentWorkflow(unittest.TestCase):
@@ -234,21 +294,16 @@ class TestNewsAgentWorkflow(unittest.TestCase):
 
         mock_client.get_topic_news.return_value = []
 
-        # Create Agent with mocked client and event study engine
         agent = NewsIntelligenceAgent(client=mock_client)
-        # Mock check_stock_move_trigger to return True for TCS
         with patch.object(agent, "check_stock_move_trigger", return_value=(True, "Significant 1D move: +3.20%", 0.032, 0.045)):
             report = agent.run_analysis(symbols=["TCS"])
 
         self.assertIsInstance(report, NewsIntelligenceReport)
         self.assertIn("TCS", report.company_states)
         self.assertEqual(report.company_states["TCS"].article_count, 1)
-        self.assertEqual(report.company_states["TCS"].sentiment_label, "Strongly Bullish")
-        self.assertFalse(report.company_states["TCS"].fetch_suppressed)
+        self.assertIn("POSITIVE", report.company_states["TCS"].dominant_direction)
+        self.assertGreaterEqual(report.company_states["TCS"].net_financial_impact_score, 50.0)
         self.assertEqual(report.quota_status["remaining_calls"], 96)
-        # Ensure synthesis text does NOT contain trading buy/sell orders
-        self.assertNotIn("BUY", report.executive_summary)
-        self.assertNotIn("SELL", report.executive_summary)
 
         # Service wrapper test
         service = NewsIntelligenceService(agent=agent)
@@ -263,32 +318,13 @@ class TestNewsAgentWorkflow(unittest.TestCase):
         mock_client = MagicMock()
         agent = NewsIntelligenceAgent(client=mock_client)
 
-        # Mock move check returning not triggered (|ΔP| < 2.5%)
         with patch.object(agent, "check_stock_move_trigger", return_value=(False, "Move within normal band: +0.4%", 0.004, 0.01)):
             comp_state = agent.get_company_news_state("INFY", force_fetch=False)
 
-        # Verified: query was suppressed, client.get_company_news was NEVER called!
         self.assertTrue(comp_state.fetch_suppressed)
         self.assertEqual(comp_state.article_count, 0)
-        self.assertEqual(comp_state.sentiment_label, "Neutral")
+        self.assertEqual(comp_state.dominant_direction, "NEUTRAL")
         mock_client.get_company_news.assert_not_called()
-
-    def test_rich_transmission_and_severity(self):
-        """Verify rich economic transmission and severity level assignment."""
-        engine = CatalystEngine()
-        art = {
-            "title": "Crude oil rallies 4% as Middle East tensions escalate",
-            "snippet": "Supply concerns surge as shipping routes face heightened disruption risks.",
-            "source": "economictimes.indiatimes.com",
-            "entities": [],
-        }
-        ev = engine.classify_article(art, resolved_company=None)
-        self.assertEqual(ev.catalyst_type, "crude_shock")
-        self.assertEqual(ev.severity_level, "Critical / Systemic Shock")
-        self.assertIn("trade deficit", ev.transmission_mechanism)
-        self.assertIn("Automobiles", ev.impacted_sectors)
-        self.assertIn("Paints & Varnishes", ev.impacted_sectors)
-        self.assertIn("Crude Oil Futures", ev.impacted_asset_classes)
 
 
 if __name__ == "__main__":

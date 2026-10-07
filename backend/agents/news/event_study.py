@@ -1,8 +1,10 @@
 """
 Event Study & Post-Catalyst Realized Return Engine
 
-Evaluates short and medium-term post-event price reaction (+1D, +5D, +20D)
+Evaluates short and medium-term post-event price reactions (+1D, +3D, +5D, +20D)
 using DynamiVest's historical stock prices in `price_history`.
+If price history has not yet elapsed (e.g. today's breaking news), explicitly returns
+market_reaction: UNAVAILABLE without fabricating results.
 """
 
 import logging
@@ -10,7 +12,7 @@ from datetime import datetime, date
 from typing import Any, Dict, List, Optional
 import pandas as pd
 
-from backend.agents.news.schema import NewsEvent
+from backend.agents.news.schema import HistoricalReaction, NewsEvent
 from backend.database.connection import get_connection
 
 logger = logging.getLogger(__name__)
@@ -27,9 +29,10 @@ class EventStudyEngine:
     def evaluate_event_returns(self, event: NewsEvent) -> NewsEvent:
         """
         Check historical prices following the event's publication date and
-        calculate realized 1D, 5D, and 20D returns if enough trading days have elapsed.
+        calculate realized 1D, 3D, 5D, and 20D returns if enough trading days have elapsed.
         """
         if not event.company_id or not event.published_at:
+            event.historical_reaction = HistoricalReaction(status="UNAVAILABLE")
             return event
 
         event_date = event.published_at.date() if isinstance(event.published_at, datetime) else event.published_at
@@ -81,19 +84,18 @@ class EventStudyEngine:
                 if len(rows) >= 2:
                     base_price = float(rows[0][1])
                     if base_price > 0:
-                        # 1D Return (index 1)
                         ret_1d = (float(rows[1][1]) - base_price) / base_price
-                        event.observed_return_1d = round(ret_1d, 4)
+                        ret_3d = (float(rows[3][1]) - base_price) / base_price if len(rows) >= 4 else None
+                        ret_5d = (float(rows[5][1]) - base_price) / base_price if len(rows) >= 6 else None
+                        ret_20d = (float(rows[20][1]) - base_price) / base_price if len(rows) >= 21 else None
 
-                        # 5D Return (index 5 if available, else latest available if >= 5 trading days)
-                        if len(rows) >= 6:
-                            ret_5d = (float(rows[5][1]) - base_price) / base_price
-                            event.observed_return_5d = round(ret_5d, 4)
-
-                        # 20D Return (index 20 if available)
-                        if len(rows) >= 21:
-                            ret_20d = (float(rows[20][1]) - base_price) / base_price
-                            event.observed_return_20d = round(ret_20d, 4)
+                        event.historical_reaction = HistoricalReaction(
+                            status="AVAILABLE",
+                            return_1d=ret_1d,
+                            return_3d=ret_3d,
+                            return_5d=ret_5d,
+                            return_20d=ret_20d,
+                        )
 
                         # Update database if event_id is present
                         if event.event_id:
@@ -106,58 +108,19 @@ class EventStudyEngine:
                                 WHERE event_id = %s;
                                 """,
                                 (
-                                    event.observed_return_1d,
-                                    event.observed_return_5d,
-                                    event.observed_return_20d,
+                                    round(ret_1d, 4) if ret_1d is not None else None,
+                                    round(ret_5d, 4) if ret_5d is not None else None,
+                                    round(ret_20d, 4) if ret_20d is not None else None,
                                     event.event_id,
                                 ),
                             )
                             conn.commit()
+                else:
+                    event.historical_reaction = HistoricalReaction(status="UNAVAILABLE")
+
             conn.close()
         except Exception as e:
             logger.error(f"Failed to evaluate returns for event {event.event_id}: {e}")
+            event.historical_reaction = HistoricalReaction(status="UNAVAILABLE")
 
         return event
-
-    def get_catalyst_study_statistics(self, catalyst_type: str) -> Dict[str, Any]:
-        """
-        Aggregate historical reaction statistics for a specific catalyst type.
-        """
-        try:
-            conn = get_connection()
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    SELECT
-                        COUNT(*) as event_count,
-                        AVG(observed_return_1d) as avg_1d,
-                        AVG(observed_return_5d) as avg_5d,
-                        AVG(observed_return_20d) as avg_20d,
-                        COUNT(CASE WHEN observed_return_5d > 0 THEN 1 END)::FLOAT / NULLIF(COUNT(observed_return_5d), 0) as win_rate_5d
-                    FROM news_events
-                    WHERE catalyst_type = %s AND observed_return_1d IS NOT NULL;
-                    """,
-                    (catalyst_type,),
-                )
-                row = cur.fetchone()
-                if row and row[0] > 0:
-                    return {
-                        "catalyst_type": catalyst_type,
-                        "sample_size": row[0],
-                        "avg_return_1d": round(float(row[1] or 0.0), 4),
-                        "avg_return_5d": round(float(row[2] or 0.0), 4),
-                        "avg_return_20d": round(float(row[3] or 0.0), 4),
-                        "win_rate_5d": round(float(row[4] or 0.0), 4),
-                    }
-            conn.close()
-        except Exception as e:
-            logger.error(f"Failed to get catalyst stats for {catalyst_type}: {e}")
-
-        return {
-            "catalyst_type": catalyst_type,
-            "sample_size": 0,
-            "avg_return_1d": 0.0,
-            "avg_return_5d": 0.0,
-            "avg_return_20d": 0.0,
-            "win_rate_5d": 0.0,
-        }
