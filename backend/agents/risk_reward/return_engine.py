@@ -254,18 +254,33 @@ class ReturnEngine:
         bench_expected_12m = hurdle.risk_free_rate + self.equity_risk_premium
         excess_market = round(multi_horizon.long_term_12m.expected_return_pct - bench_expected_12m, 2)
 
-        # Realized Trailing 1-Year Jensen's Alpha:
+        # Realized Trailing 1-Year Jensen's Alpha (Date-Aligned):
         # Alpha = (R_stock_1y - Rf) - Beta * (R_bench_1y - Rf)
         realized_alpha = None
-        if df_prices is not None and len(df_prices) >= 252 and df_benchmark is not None and len(df_benchmark) >= 252:
+        if df_prices is not None and not df_prices.empty and df_benchmark is not None and not df_benchmark.empty:
             try:
-                p_s = df_prices["close_price"].astype(float).values
-                p_b = df_benchmark["close_price"].astype(float).values
-                ret_stock_1y = ((p_s[-1] - p_s[-252]) / p_s[-252]) * 100.0
-                ret_bench_1y = ((p_b[-1] - p_b[-252]) / p_b[-252]) * 100.0
-                rf = hurdle.risk_free_rate
-                beta = historical_metrics.beta_nifty50
-                realized_alpha = round(float((ret_stock_1y - rf) - beta * (ret_bench_1y - rf)), 2)
+                s_df = df_prices[["candle_datetime", "close_price"]].copy()
+                s_df["date"] = pd.to_datetime(s_df["candle_datetime"]).dt.date
+                s_df = s_df.drop_duplicates("date").sort_values("date")
+                s_df["s_close"] = s_df["close_price"].astype(float)
+
+                b_df = df_benchmark[["candle_datetime", "close_price"]].copy()
+                b_df["date"] = pd.to_datetime(b_df["candle_datetime"]).dt.date
+                b_df = b_df.drop_duplicates("date").sort_values("date")
+                b_df["b_close"] = b_df["close_price"].astype(float)
+
+                merged = pd.merge(s_df[["date", "s_close"]], b_df[["date", "b_close"]], on="date").sort_values("date").tail(252)
+                if len(merged) >= 20:
+                    s_start = merged["s_close"].iloc[0]
+                    s_end = merged["s_close"].iloc[-1]
+                    b_start = merged["b_close"].iloc[0]
+                    b_end = merged["b_close"].iloc[-1]
+
+                    ret_stock_1y = ((s_end - s_start) / s_start) * 100.0
+                    ret_bench_1y = ((b_end - b_start) / b_start) * 100.0
+                    rf = hurdle.risk_free_rate
+                    beta = historical_metrics.beta_nifty50
+                    realized_alpha = round(float((ret_stock_1y - rf) - beta * (ret_bench_1y - rf)), 2)
             except Exception as e:
                 logger.debug("Failed calculating trailing realized Jensen's Alpha: %s", e)
 
