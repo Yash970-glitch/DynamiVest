@@ -30,6 +30,8 @@ MIGRATION_TABLE_MAP = {
     "007_extend_fundamental_features.sql": "fundamental_features",
     "008_technical_forecast_evaluations.sql": "technical_forecast_evaluations",
     "009_create_news_intelligence_tables.sql": "news_articles",
+    "010_create_risk_free_rates_table.sql": "risk_free_rates",
+    "011_create_agent_evidence_store.sql": "agent_analyses",
 }
 
 

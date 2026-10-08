@@ -23,11 +23,15 @@ from backend.agents.market_sentiment.schema import (
     HistoricalMarketAnalogue,
     ExecutiveMarketSynthesis,
 )
+import logging
 from backend.agents.market_sentiment.regime_engine import MarketRegimeEngine
 from backend.agents.market_sentiment.cross_asset_engine import CrossAssetEngine
 from backend.agents.market_sentiment.sector_rotation_engine import SectorRotationEngine
 from backend.agents.market_sentiment.sector_prediction_engine import SectorPredictionEngine
 from backend.agents.market_sentiment.analogue_engine import AnalogueEngine
+from backend.agents.common.evidence_store import AgentEvidenceStore
+
+logger = logging.getLogger(__name__)
 
 
 class MarketSentimentAgent:
@@ -39,6 +43,7 @@ class MarketSentimentAgent:
         self.rotation_engine = SectorRotationEngine()
         self.prediction_engine = SectorPredictionEngine()
         self.analogue_engine = AnalogueEngine()
+        self.evidence_store = AgentEvidenceStore()
 
     def run_analysis(
         self,
@@ -114,7 +119,7 @@ class MarketSentimentAgent:
             analogues=analogues,
         )
 
-        return MarketSentimentReport(
+        report = MarketSentimentReport(
             analysis_date=latest_date,
             market_regime=regime_state,
             cross_asset_spillovers=spillovers,
@@ -128,6 +133,27 @@ class MarketSentimentAgent:
             data_quality_notes=data_quality_notes,
             analysis_timestamp=datetime.now(),
         )
+
+        try:
+            self.evidence_store.save_analysis(
+                entity_id="MARKET",
+                agent_type="MARKET_INTELLIGENCE",
+                structured_output=report.to_dict(),
+                data_as_of=latest_date,
+                entity_type="MARKET",
+                agent_version="1.0",
+                confidence_score=0.90,
+                input_lineage={
+                    "analysis_date": str(latest_date),
+                    "regime_name": regime_state.regime_name,
+                    "trend_score": regime_state.trend_score,
+                    "system_connectedness_pct": sys_connectedness,
+                },
+            )
+        except Exception as ex:
+            logger.warning("Failed to persist market intelligence to evidence store: %s", ex)
+
+        return report
 
     def fetch_aligned_market_data(
         self, as_of_date: Optional[date] = None

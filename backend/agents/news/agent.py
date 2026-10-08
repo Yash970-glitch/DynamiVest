@@ -27,6 +27,7 @@ from backend.agents.news.schema import (
 )
 from backend.database.connection import get_connection
 from backend.providers.marketaux.client import MarketauxClient
+from backend.agents.common.evidence_store import AgentEvidenceStore
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +74,7 @@ class NewsIntelligenceAgent:
         self.resolver = entity_resolver or EntityResolver()
         self.catalyst_engine = catalyst_engine or CatalystEngine()
         self.event_study_engine = event_study_engine or EventStudyEngine()
+        self.evidence_store = AgentEvidenceStore()
 
     def check_stock_move_trigger(
         self,
@@ -225,7 +227,7 @@ class NewsIntelligenceAgent:
         else:
             summary = f"No recent high-impact catalysts identified for {comp_name} ({symbol})."
 
-        return CompanyNewsState(
+        state = CompanyNewsState(
             symbol=symbol.upper(),
             company_id=comp_id,
             company_name=comp_name,
@@ -243,6 +245,27 @@ class NewsIntelligenceAgent:
             recent_price_move_1d=ret_1d,
             recent_price_move_3d=ret_3d,
         )
+
+        try:
+            self.evidence_store.save_analysis(
+                entity_id=symbol.upper(),
+                agent_type="NEWS",
+                structured_output=state.to_dict(),
+                data_as_of=date.today(),
+                company_id=comp_id,
+                entity_type="COMPANY",
+                agent_version="1.0",
+                confidence_score=avg_confidence,
+                input_lineage={
+                    "article_count": len(events),
+                    "net_impact_score": net_impact_score,
+                    "dominant_direction": dominant_direction,
+                },
+            )
+        except Exception as ex:
+            logger.warning("Failed to persist news analysis to evidence store: %s", ex)
+
+        return state
 
     def get_market_news_state(self, force_refresh: bool = False) -> MacroNewsImpactState:
         """

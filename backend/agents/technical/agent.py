@@ -21,11 +21,15 @@ from backend.agents.technical.schema import (
     TechnicalSynthesis,
     ChartDataSeries,
 )
+import logging
 from backend.agents.technical.deterministic import DeterministicTechnicalAnalyzer
 from backend.agents.technical.market_structure import MarketStructureAnalyzer
 from backend.agents.technical.pattern_model import PatternRelationshipModel
 from backend.agents.technical.kronos_engine import KronosEngine
 from backend.agents.technical.calibration import SelfLearningCalibrator
+from backend.agents.common.evidence_store import AgentEvidenceStore
+
+logger = logging.getLogger(__name__)
 
 
 class TechnicalAnalysisAgent:
@@ -43,6 +47,7 @@ class TechnicalAnalysisAgent:
         self.connection = connection or get_connection()
         self.kronos_engine = KronosEngine()
         self.calibrator = SelfLearningCalibrator(connection=self.connection)
+        self.evidence_store = AgentEvidenceStore(connection=self.connection)
 
     def analyze(
         self,
@@ -177,7 +182,7 @@ class TechnicalAnalysisAgent:
             last_close_price=round(last_close, 2),
         )
 
-        return TechnicalAnalysisReport(
+        report = TechnicalAnalysisReport(
             security_info=sec_info,
             technical_state=tech_state,
             indicator_evidence=ind_evidence,
@@ -187,6 +192,32 @@ class TechnicalAnalysisAgent:
             synthesis=synthesis,
             chart_data=chart_data,
         )
+
+        # Persist machine-readable snapshot to AgentEvidenceStore
+        try:
+            feat_col = "feature_datetime" if "feature_datetime" in df_features.columns else "feature_date" if "feature_date" in df_features.columns else None
+            last_feat_date = pd.to_datetime(df_features[feat_col].iloc[-1]).date() if (feat_col and not df_features.empty) else None
+            self.evidence_store.save_analysis(
+                entity_id=resolved_symbol,
+                agent_type="TECHNICAL",
+                structured_output=report.to_dict(),
+                data_as_of=end_date,
+                company_id=company_id,
+                entity_type="COMPANY",
+                agent_version="1.0",
+                confidence_score=0.85,
+                input_lineage={
+                    "price_data_latest": str(end_date),
+                    "candle_count": len(df_prices),
+                    "features_latest": str(last_feat_date) if last_feat_date else None,
+                    "forecast_horizon_days": forecast_horizon_days,
+                    "model": "kronos-v1",
+                },
+            )
+        except Exception as ex:
+            logger.warning("Failed to persist technical analysis to evidence store: %s", ex)
+
+        return report
 
     def _synthesize_evidence(
         self,

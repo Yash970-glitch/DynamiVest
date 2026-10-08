@@ -37,10 +37,14 @@ from backend.agents.fundamental.forensics import ForensicAccountingAnalyzer
 from backend.agents.fundamental.peer_benchmark import PeerBenchmarkEngine
 from backend.agents.fundamental.scorecard import FundamentalScorecardEngine
 from backend.agents.fundamental.cash_flow_bridge import CashFlowBridgeEngine
+import logging
 from backend.agents.fundamental.cost_structure import CostStructureAnalyzer
 from backend.agents.fundamental.cross_statement import CrossStatementTriangulator
 from backend.agents.fundamental.market_sector_benchmark import MarketSectorBenchmarkEngine
 from backend.agents.fundamental.data_quality import DataQualityAuditor
+from backend.agents.common.evidence_store import AgentEvidenceStore
+
+logger = logging.getLogger(__name__)
 
 
 class FundamentalAnalysisAgent:
@@ -54,6 +58,7 @@ class FundamentalAnalysisAgent:
         self._connection = connection
         self.peer_engine = PeerBenchmarkEngine(connection=connection)
         self.macro_engine = MarketSectorBenchmarkEngine(connection=connection)
+        self.evidence_store = AgentEvidenceStore(connection=connection)
 
     @property
     def connection(self):
@@ -296,7 +301,7 @@ class FundamentalAnalysisAgent:
             last_close_price=round(last_price, 2),
         )
 
-        return FundamentalAnalysisReport(
+        report = FundamentalAnalysisReport(
             metadata=meta,
             dupont_analysis=dupont,
             forensics=forensics,
@@ -311,6 +316,34 @@ class FundamentalAnalysisAgent:
             diagnostic_requests=all_diagnostics,
             analysis_timestamp=datetime.now(),
         )
+
+        # Persist machine-readable snapshot to AgentEvidenceStore
+        try:
+            latest_as_of = (
+                pd.to_datetime(df_feat_a["as_of_date"].iloc[-1]).date()
+                if not df_feat_a.empty and "as_of_date" in df_feat_a.columns
+                else date.today()
+            )
+            self.evidence_store.save_analysis(
+                entity_id=meta.symbol,
+                agent_type="FUNDAMENTAL",
+                structured_output=report.to_dict(),
+                data_as_of=latest_as_of,
+                company_id=meta.company_id,
+                entity_type="COMPANY",
+                agent_version="1.0",
+                confidence_score=round(scorecard.overall_fundamental_score / 100.0, 4),
+                input_lineage={
+                    "income_statements_count": len(df_inc_a),
+                    "features_count": len(df_feat_a),
+                    "health_grade": scorecard.health_grade,
+                    "latest_fiscal_year": latest_fy,
+                },
+            )
+        except Exception as ex:
+            logger.warning("Failed to persist fundamental analysis to evidence store: %s", ex)
+
+        return report
 
     def _synthesize_fundamental_verdict(
         self,
