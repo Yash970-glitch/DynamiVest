@@ -14,11 +14,16 @@ Runs the full Risk & Reward assessment pipeline for any stock symbol:
 - Sector peer opportunity scanner (Same Risk Higher Return / Lower Risk Same Return)
 """
 
+import os
 import sys
 from pathlib import Path
 
-# Add project root to sys.path
+# Add project root and auto-re-exec with virtual environment python if needed
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+venv_python = PROJECT_ROOT / ".venv" / "bin" / "python"
+if venv_python.exists() and sys.executable != str(venv_python):
+    os.execv(str(venv_python), [str(venv_python)] + sys.argv)
+
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 

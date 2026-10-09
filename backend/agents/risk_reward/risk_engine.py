@@ -138,12 +138,12 @@ class RiskEngine:
             s_df = df_stock[["candle_datetime", "close_price"]].copy()
             s_df["date"] = pd.to_datetime(s_df["candle_datetime"]).dt.date
             s_df = s_df.drop_duplicates("date").sort_values("date")
-            s_df["s_ret"] = s_df["close_price"].pct_change()
+            s_df["s_ret"] = s_df["close_price"].astype(float).pct_change()
 
             b_df = df_bench[["candle_datetime", "close_price"]].copy()
             b_df["date"] = pd.to_datetime(b_df["candle_datetime"]).dt.date
             b_df = b_df.drop_duplicates("date").sort_values("date")
-            b_df["b_ret"] = b_df["close_price"].pct_change()
+            b_df["b_ret"] = b_df["close_price"].astype(float).pct_change()
 
             merged = pd.merge(s_df[["date", "s_ret"]], b_df[["date", "b_ret"]], on="date").dropna()
             if len(merged) < 20:
@@ -151,15 +151,17 @@ class RiskEngine:
 
             # Window: last 252 days
             tail = merged.tail(252)
-            cov_mat = np.cov(tail["s_ret"], tail["b_ret"])
+            s_arr = tail["s_ret"].values.astype(float)
+            b_arr = tail["b_ret"].values.astype(float)
+            cov_mat = np.cov(s_arr, b_arr)
             cov = cov_mat[0, 1]
             var_b = cov_mat[1, 1]
 
             beta = float(cov / var_b) if var_b > 1e-8 else 1.0
-            corr = float(np.corrcoef(tail["s_ret"], tail["b_ret"])[0, 1])
+            corr = float(np.corrcoef(s_arr, b_arr)[0, 1])
             return beta, corr
         except Exception as e:
-            logger.debug("Failed calculating beta: %s", e)
+            logger.warning("Failed calculating empirical beta: %s. Using fallback 1.0.", e)
             return 1.0, 0.70
 
     def _calculate_downside_beta(
@@ -173,25 +175,27 @@ class RiskEngine:
             s_df = df_stock[["candle_datetime", "close_price"]].copy()
             s_df["date"] = pd.to_datetime(s_df["candle_datetime"]).dt.date
             s_df = s_df.drop_duplicates("date").sort_values("date")
-            s_df["s_ret"] = s_df["close_price"].pct_change()
+            s_df["s_ret"] = s_df["close_price"].astype(float).pct_change()
 
             b_df = df_bench[["candle_datetime", "close_price"]].copy()
             b_df["date"] = pd.to_datetime(b_df["candle_datetime"]).dt.date
             b_df = b_df.drop_duplicates("date").sort_values("date")
-            b_df["b_ret"] = b_df["close_price"].pct_change()
+            b_df["b_ret"] = b_df["close_price"].astype(float).pct_change()
 
             merged = pd.merge(s_df[["date", "s_ret"]], b_df[["date", "b_ret"]], on="date").dropna()
             tail = merged.tail(252)
             downside_tail = tail[tail["b_ret"] < 0]
             if len(downside_tail) >= 10:
-                cov_mat = np.cov(downside_tail["s_ret"], downside_tail["b_ret"])
+                s_down = downside_tail["s_ret"].values.astype(float)
+                b_down = downside_tail["b_ret"].values.astype(float)
+                cov_mat = np.cov(s_down, b_down)
                 cov = cov_mat[0, 1]
                 var_b = cov_mat[1, 1]
                 if var_b > 1e-8:
                     return float(cov / var_b)
             return 1.0
         except Exception as e:
-            logger.debug("Failed calculating downside beta: %s", e)
+            logger.warning("Failed calculating downside beta: %s. Using fallback 1.0.", e)
             return 1.0
 
     def evaluate_risk_profile(

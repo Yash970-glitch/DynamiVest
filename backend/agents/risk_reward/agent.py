@@ -78,9 +78,10 @@ class RiskRewardAgent:
                 WHERE UPPER(c.symbol) = %s 
                    OR c.symbol ILIKE %s
                    OR c.company_name ILIKE %s
+                   OR REPLACE(c.company_name, ' ', '') ILIKE %s
                 LIMIT 1;
                 """,
-                (clean_sym, f"%{clean_sym}%", f"%{clean_sym}%"),
+                (clean_sym, f"%{clean_sym}%", f"%{clean_sym}%", f"%{clean_sym}%"),
             )
             c_row = cursor.fetchone()
             if not c_row:
