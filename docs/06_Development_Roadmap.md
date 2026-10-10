@@ -17,8 +17,9 @@ DynamiVest is an institutional-grade, AI-driven portfolio management system desi
 * **Phase 3: Autonomous Specialist Research Agents** (Completed)
 * **Phase 4: Risk & Reward Synthesis Layer** (Completed)
 * **Phase 5: Portfolio Construction & Risk-Driven Rebalancing** (Completed)
-* **Phase 6: Web Dashboard & Frontend Interface** (Next Phase)
-* **Phase 7: Live Broker Execution & Continuous Monitoring** (Future Phase)
+* **Phase 6: System-Wide Orchestrator & REST API** (Completed)
+* **Phase 7: Web Dashboard & Frontend Interface** (Next Phase)
+* **Phase 8: Live Broker Execution & Continuous Monitoring** (Future Phase)
 
 ---
 
@@ -31,7 +32,7 @@ DynamiVest is an institutional-grade, AI-driven portfolio management system desi
 * Integrated Yahoo Finance API for historical daily and 4-hour OHLCV candles.
 * Integrated FinEdge provider client for company reference data and index constituents.
 * Built Reserve Bank of India (RBI) scraper for sovereign Treasury Bill and G-Sec yields.
-* Created automated database migration runner (`runner.py`) with 11 sequential migration scripts.
+* Created automated database migration runner (`runner.py`) with sequential migration scripts.
 * Implemented ETL pipelines with automated deduplication and data validation.
 
 ---
@@ -73,11 +74,25 @@ DynamiVest is an institutional-grade, AI-driven portfolio management system desi
 * **Portfolio Evaluation Engine**: Historical CAGR, Sharpe, Sortino, max drawdown, and Percentage Contribution to Risk (PCR) attribution.
 * **Cash Buffer Accounting**: Explicit risk-free yield recognition ($R_f / 252$) for cash reserves, dampening portfolio drawdown during down markets.
 * **Risk-Driven Rebalance Service**: Temporal risk change detection, fiduciary de-risking into cash buffers without forced churning, and exact rupee trade notional reconciliation.
-* **Automated Test Coverage**: 68 unit and integration tests passing.
 
 ---
 
-### Phase 6: Web Dashboard & Frontend Interface
+### Phase 6: System-Wide Orchestrator & REST API
+*Status: Completed*
+
+* **Central Orchestration Service (`backend/orchestrator/service.py`)**:
+  * Unified workflow entry points for Company Analysis, Portfolio Construction, Evaluation, and Rebalancing.
+  * Thread-safe concurrency running specialist agents in parallel (~0.16s cached execution).
+  * Persistent execution lineage and audit tracking (`orchestration_runs` table).
+* **FastAPI Application (`backend/api/`)**:
+  * Modular routers: `/api/v1/health`, `/api/v1/analysis`, `/api/v1/portfolio`, `/api/v1/runs`.
+  * Auto-generated interactive Swagger UI at `/docs`.
+  * Strict Pydantic input validation, CORS middleware for frontend communication, and standard response envelopes.
+* **Automated Test Coverage**: 84 unit and integration tests passing.
+
+---
+
+### Phase 7: Web Dashboard & Frontend Interface
 *Status: Next Phase*
 
 * **Client Onboarding & Profile Configuration**:
@@ -95,7 +110,7 @@ DynamiVest is an institutional-grade, AI-driven portfolio management system desi
 
 ---
 
-### Phase 7: Live Broker Execution & Continuous Monitoring
+### Phase 8: Live Broker Execution & Continuous Monitoring
 *Status: Future Phase*
 
 * Integration with Indian stock brokers (Zerodha Kite Connect, Upstox, Groww) for direct order dispatch upon user confirmation.

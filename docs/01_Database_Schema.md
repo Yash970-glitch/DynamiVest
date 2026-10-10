@@ -245,6 +245,22 @@ Coordinates async data requests between agents, eliminating duplicate fetching a
   * `status`: Request status (`PENDING`, `FULFILLED`, `FAILED`).
   * `created_at` / `fulfilled_at`: Timestamps.
 
+### orchestration_runs
+Tracks persistent audit records for system-wide multi-agent workflow executions.
+
+* **Primary Key**: `run_id` (UUID)
+* **Columns**:
+  * `workflow_type`: Workflow category (`COMPANY_ANALYSIS`, `PORTFOLIO_CONSTRUCTION`, `PORTFOLIO_EVALUATION`, `PORTFOLIO_REBALANCE`).
+  * `status`: Current state (`PENDING`, `RUNNING`, `COMPLETED`, `PARTIAL_SUCCESS`, `FAILED`).
+  * `as_of_date`: Evaluation date.
+  * `entity_id`: Target ticker or portfolio identifier.
+  * `parameters`: JSONB input arguments.
+  * `results`: JSONB output report.
+  * `execution_lineage`: JSONB array of agent steps, cache hits, and individual step timings.
+  * `error_message`: Failure description if applicable.
+  * `started_at` / `completed_at`: Execution timestamps.
+  * `duration_seconds`: Total runtime in seconds.
+
 ---
 
 ## 7. Migration Management
@@ -262,3 +278,4 @@ Database migrations are tracked in `backend/database/migrations/` and managed us
 * `009_create_news_intelligence_tables.sql`
 * `010_create_risk_free_rates_table.sql`
 * `011_create_agent_evidence_store.sql`
+* `012_create_orchestration_runs.sql`

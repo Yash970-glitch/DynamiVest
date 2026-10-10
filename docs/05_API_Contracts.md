@@ -227,3 +227,57 @@ class PortfolioRebalanceReport:
     estimated_transaction_costs: float
     accounting_reconciled: bool # True if buys, sells, costs, and cash balance to exactly 0.00 discrepancy
 ```
+
+---
+
+## 5. REST API Endpoints & Request/Response Envelopes
+
+The FastAPI application (`backend/api/`) exposes standardized REST endpoints under `/api/v1/`.
+
+### Standard Response Envelope
+All API endpoints return responses in this consistent structure:
+
+```json
+{
+  "success": true,
+  "status": "COMPLETED",
+  "message": "Analysis for TCS completed",
+  "run_id": "52037dfe-f1cf-44d5-a375-1b3e4435467a",
+  "as_of_date": "2026-08-28",
+  "duration_seconds": 0.16,
+  "execution_lineage": [
+    {
+      "agent_name": "FUNDAMENTAL",
+      "status": "CACHED",
+      "cache_hit": true,
+      "duration_seconds": 0.0,
+      "details": "Reused snapshot from 2026-10-08"
+    },
+    {
+      "agent_name": "RISK_REWARD",
+      "status": "COMPLETED",
+      "cache_hit": false,
+      "duration_seconds": 0.06,
+      "details": "Classification: NEUTRAL"
+    }
+  ],
+  "data": { ... },
+  "warnings": [],
+  "errors": []
+}
+```
+
+### Endpoints Overview
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/` | Service root and metadata |
+| `GET` | `/docs` | Interactive Swagger UI documentation |
+| `GET` | `/api/v1/health` | System and PostgreSQL connectivity health check |
+| `POST` | `/api/v1/analysis/company` | Runs complete multi-agent analysis for a stock ticker |
+| `GET` | `/api/v1/analysis/company/{symbol}` | Fetches or triggers security analysis |
+| `POST` | `/api/v1/portfolio/construct` | Solves constrained optimal asset allocation |
+| `POST` | `/api/v1/portfolio/evaluate` | Evaluates historical performance and PCR risk attribution |
+| `POST` | `/api/v1/portfolio/rebalance` | Detects risk shifts and calculates reconciled trade orders |
+| `GET` | `/api/v1/runs/{run_id}` | Retrieves past workflow execution by UUID |
+

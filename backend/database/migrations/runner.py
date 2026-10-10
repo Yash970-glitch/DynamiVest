@@ -32,6 +32,7 @@ MIGRATION_TABLE_MAP = {
     "009_create_news_intelligence_tables.sql": "news_articles",
     "010_create_risk_free_rates_table.sql": "risk_free_rates",
     "011_create_agent_evidence_store.sql": "agent_analyses",
+    "012_create_orchestration_runs.sql": "orchestration_runs",
 }
 
 
@@ -174,3 +175,10 @@ class MigrationRunner:
     def close(self):
         if not self._external_conn and self.connection:
             self.connection.close()
+
+
+if __name__ == "__main__":
+    runner = MigrationRunner()
+    applied, skipped = runner.run_all()
+    runner.close()
+    print(f"Migrations run completed: {applied} applied, {skipped} skipped.")

@@ -10,10 +10,12 @@ This document explains the organization of the DynamiVest repository, the respon
 DynamiVest/
 ├── backend/                  # Core backend application code
 │   ├── agents/               # Autonomous analysis and portfolio agents
+│   ├── api/                  # FastAPI application, routers, and request/response schemas
 │   ├── config/               # System configuration, paths, and constants
 │   ├── database/             # Schema, migrations, connections, and seeds
 │   ├── etl/                  # Extract, Transform, Load pipelines
 │   ├── features/             # Feature stores (technical, fundamental, market)
+│   ├── orchestrator/         # System-wide workflow coordinator and execution audit
 │   └── providers/            # External data provider clients (APIs and scrapers)
 ├── docs/                     # Project architecture and technical documentation
 ├── scripts/                  # Command-line runners and verification scripts
@@ -118,7 +120,27 @@ External integration adapters for fetching financial data.
 
 ---
 
-### 6. `backend/config/`
+### 6. `backend/orchestrator/`
+Central workflow orchestration layer coordinating multi-agent execution pipelines.
+
+* **`service.py`**: Executes end-to-end workflows: single-company analysis, portfolio construction, portfolio evaluation, and risk-driven rebalancing.
+* **`schema.py`**: Data contracts for execution steps, workflow statuses, and canonical `WorkflowResult` objects.
+
+---
+
+### 7. `backend/api/`
+FastAPI REST application serving HTTP endpoints for web and frontend integrations.
+
+* **`main.py`**: FastAPI application entry point, CORS middleware, and API v1 router mounting.
+* **`schemas.py`**: Pydantic request and response models with input validation.
+* **`routes/analysis.py`**: Security analysis endpoints (`POST /api/v1/analysis/company`, `GET /api/v1/analysis/company/{symbol}`).
+* **`routes/portfolio.py`**: Portfolio management endpoints (`/construct`, `/evaluate`, `/rebalance`).
+* **`routes/runs.py`**: Workflow audit retrieval endpoints (`GET /api/v1/runs/{run_id}`).
+* **`routes/health.py`**: Database connectivity and system health checks (`GET /api/v1/health`).
+
+---
+
+### 8. `backend/config/`
 System settings and environment variables.
 
 * **`settings.py`**: Reads `.env` configuration (database credentials, API keys, log levels).
@@ -126,18 +148,21 @@ System settings and environment variables.
 
 ---
 
-### 7. `scripts/`
+### 9. `scripts/`
 Executable command-line scripts to verify functionality and test agents independently.
 
+* `verify_system_orchestration.py`: End-to-end multi-agent orchestration and API workflow verification.
 * `verify_portfolio_agent.py`: Tests portfolio construction and portfolio evaluation.
 * `verify_portfolio_rebalance.py`: Tests risk change detection, rebalance calculations, and trade reconciliation.
 * `verify_risk_reward_agent.py`: Verifies risk and return metrics for individual securities.
 
 ---
 
-### 8. `tests/`
+### 10. `tests/`
 Automated test suite using `unittest` and `pytest`.
 
+* `test_orchestrator.py`: Tests `OrchestrationService` workflows, evidence caching, and error handling.
+* `test_api.py`: Tests FastAPI endpoints with `TestClient` for HTTP status codes, validation, and responses.
 * `test_portfolio_agent.py`: Tests portfolio construction constraints and evaluation mathematics.
 * `test_portfolio_rebalance.py`: Tests risk change detection, trade reconciliation, and cash accounting.
 * Additional unit tests for providers, ETL loaders, and feature engines.
