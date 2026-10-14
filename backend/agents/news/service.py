@@ -58,9 +58,15 @@ class NewsIntelligenceService:
         If force_fetch is False, queries are conditionally triggered only on large price moves (|ΔP| >= 2.5%).
         With a past as_of_date, only stored articles published by that date are used.
         """
-        return self.agent.get_company_news_state(
-            symbol, force_refresh=force_refresh, force_fetch=force_fetch, as_of_date=as_of_date
-        )
+        try:
+            return self.agent.get_company_hub_state(symbol, as_of_date=as_of_date, refresh=True)
+        except Exception as ex:
+            # Fall back to the legacy Marketaux path if the news hub is unavailable
+            import logging
+            logging.getLogger(__name__).warning("News hub failed for %s, using legacy path: %s", symbol, ex)
+            return self.agent.get_company_news_state(
+                symbol, force_refresh=force_refresh, force_fetch=force_fetch, as_of_date=as_of_date
+            )
 
     def get_market_news(self, force_refresh: bool = False) -> MarketNewsState:
         """

@@ -171,6 +171,12 @@ class CompanyNewsState:
     trigger_reason: str = ""
     recent_price_move_1d: Optional[float] = None
     recent_price_move_3d: Optional[float] = None
+    # Multi-source news hub outputs (all point-in-time)
+    multi_source_sentiment: Dict[str, Any] = field(default_factory=dict)
+    event_study: Dict[str, Any] = field(default_factory=dict)
+    relative_behaviour: Dict[str, Any] = field(default_factory=dict)
+    refresh_status: Dict[str, Any] = field(default_factory=dict)
+    methodology: str = ""
 
     # Backward compatibility properties
     @property
@@ -212,6 +218,11 @@ class CompanyNewsState:
             "trigger_reason": self.trigger_reason,
             "recent_price_move_1d": round(self.recent_price_move_1d, 4) if self.recent_price_move_1d is not None else None,
             "recent_price_move_3d": round(self.recent_price_move_3d, 4) if self.recent_price_move_3d is not None else None,
+            "multi_source_sentiment": self.multi_source_sentiment,
+            "event_study": self.event_study,
+            "relative_behaviour": self.relative_behaviour,
+            "refresh_status": self.refresh_status,
+            "methodology": self.methodology,
         }
 
 

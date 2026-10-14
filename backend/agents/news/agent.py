@@ -13,6 +13,8 @@ Strictly excludes:
 """
 
 import logging
+
+import pandas as pd
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -278,6 +280,106 @@ class NewsIntelligenceAgent:
         except Exception as ex:
             logger.warning("Failed to persist news analysis to evidence store: %s", ex)
 
+        return state
+
+    def get_company_hub_state(
+        self,
+        symbol: str,
+        as_of_date: Optional[date] = None,
+        refresh: bool = True,
+        window_days: int = 30,
+    ) -> CompanyNewsState:
+        """
+        Multi-source company news state from the unified news store: sentiment
+        over every stored story (Google News, ET, Moneycontrol, NSE filings,
+        GDELT, Marketaux), the company's past price reactions to news (event
+        study), and how the stock moves relative to its index and sector.
+        Live runs refresh company sources first; historical runs only read.
+        """
+        from backend.agents.common.sector_index_map import map_sector_to_index
+        from backend.agents.news.event_study_runner import index_closes, run_for_company, stock_closes, study_report
+        from backend.agents.news.news_hub import NewsHub
+        from backend.analytics.market_model import relative_behaviour
+
+        as_of = as_of_date or date.today()
+        pit_mode = as_of < date.today()
+        conn = get_connection()
+        try:
+            hub = NewsHub(conn)
+            ref = hub.company(symbol)
+            if ref is None:
+                raise ValueError(f"Unknown symbol {symbol}")
+            refresh_status = {}
+            if refresh and not pit_mode:
+                refresh_status = hub.refresh_company(ref.symbol, days=window_days)
+            sent = hub.company_sentiment(ref.company_id, as_of=as_of, days=window_days)
+
+            run_for_company(conn, ref.company_id)
+            study = study_report(conn, as_of=as_of if pit_mode else None, company_id=ref.company_id)
+
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT s.sector_name FROM companies c LEFT JOIN sectors s ON s.sector_id = c.sector_id WHERE c.company_id = %s",
+                (ref.company_id,),
+            )
+            sector_name = (cur.fetchone() or [None])[0]
+            stock = stock_closes(cur, ref.company_id)
+            stock = stock[stock.index <= pd.Timestamp(as_of)]
+            rel = {}
+            for label, sym in (("NIFTY 50", "NIF50"), ("sector", map_sector_to_index(sector_name))):
+                if not sym:
+                    continue
+                idx = index_closes(cur, sym)
+                idx = idx[idx.index <= pd.Timestamp(as_of)]
+                if not idx.empty and not stock.empty:
+                    rel[label if label != "sector" else f"sector ({sym})"] = relative_behaviour(stock, idx, label=sym)
+            cur.close()
+        finally:
+            conn.close()
+
+        score = float(sent["score"])
+        stories = int(sent["stories"])
+        top = sent["top_stories"]
+        summary = (
+            f"{ref.name} ({ref.symbol}): {sent['label']} news tone ({score:+.2f}) across {stories} stories "
+            f"from {', '.join(sorted(sent['by_source'])) or 'no sources'} in the {window_days} days to {as_of}."
+        )
+        state = CompanyNewsState(
+            symbol=ref.symbol,
+            company_id=ref.company_id,
+            company_name=ref.name,
+            article_count=int(sent["items"]),
+            average_article_sentiment=score,
+            net_financial_impact_score=score * 100.0,
+            dominant_direction=_score_to_direction(score * 100.0),
+            # More independent stories -> more confidence in the average tone
+            confidence=round(min(0.9, stories / (stories + 10.0)), 3),
+            top_headlines=[t["title"] for t in top[:5]],
+            impact_reasons=[f"[{t['sentiment']:+.2f} | {t['event_type']}] {t['title']} ({', '.join(t['sources'])})" for t in top[:5]],
+            catalyst_summary=summary,
+            trigger_reason="multi-source news hub" + (" (point-in-time read)" if pit_mode else ""),
+            multi_source_sentiment=sent,
+            event_study=study,
+            relative_behaviour=rel,
+            refresh_status=refresh_status,
+            methodology=sent["method"],
+        )
+        try:
+            self.evidence_store.save_analysis(
+                entity_id=ref.symbol,
+                agent_type="NEWS",
+                structured_output=state.to_dict(),
+                data_as_of=as_of,
+                company_id=ref.company_id,
+                entity_type="COMPANY",
+                agent_version="2.0-hub",
+                confidence_score=state.confidence,
+                input_lineage={"stories": stories, "items": sent["items"], "by_source": sent["by_source"],
+                               "news_ids": [t["news_id"] for t in top]},
+                pit_as_of=as_of_date,
+            )
+        except Exception as ex:
+            logger.warning("Failed to persist hub news analysis: %s", ex)
         return state
 
     def get_market_news_state(self, force_refresh: bool = False) -> MacroNewsImpactState:
