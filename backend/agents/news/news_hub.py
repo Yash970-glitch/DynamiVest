@@ -270,6 +270,7 @@ class NewsHub:
             return 0
         self._nse = self._nse or NSEClient()
         total = 0
+        failed = 0
         s = start
         while s <= end:
             e = min(s + timedelta(days=chunk_days - 1), end)
@@ -279,8 +280,11 @@ class NewsHub:
             except Exception as ex:
                 logger.warning("NSE backfill %s %s-%s failed: %s", symbol, s, e, ex)
                 self.conn.rollback()
+                failed += 1
             s = e + timedelta(days=1)
-        self._log("nse_announcement", f"backfill:{symbol}", "ok", new=total)
+        # Only a fully successful backfill is marked ok, so a resumed run retries failures
+        self._log("nse_announcement", f"backfill:{symbol}", "ok" if not failed else "error", new=total,
+                  error=None if not failed else f"{failed} chunk(s) failed")
         return total
 
     def import_marketaux(self) -> int:
