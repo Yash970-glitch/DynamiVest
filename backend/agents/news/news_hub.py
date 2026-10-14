@@ -264,7 +264,7 @@ class NewsHub:
                 out[src] = {"error": str(ex)}
         return out
 
-    def backfill_nse(self, symbol: str, start: date, end: date, chunk_days: int = 90) -> int:
+    def backfill_nse(self, symbol: str, start: date, end: date, chunk_days: int = 365) -> int:
         c = self.company(symbol)
         if c is None:
             return 0
