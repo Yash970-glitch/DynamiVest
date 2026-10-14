@@ -31,9 +31,25 @@ import numpy as np
 import pandas as pd
 
 from backend.agents.technical.ml.dataset import FEATURE_SETS, HORIZON, usable_rows
-from backend.agents.technical.ml.model import Z90, CrossSectionalDriftModel, GBMBaseline
+from backend.agents.technical.ml.model import (
+    Z90, CrossSectionalBoostedModel, CrossSectionalDriftModel, GBMBaseline,
+)
 
 ALPHAS = (10.0, 1_000.0, 100_000.0)
+BOOSTED_L2 = (1.0, 10.0)
+
+
+def _has_sklearn() -> bool:
+    try:
+        import sklearn  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def make_model(kind: str, features: List[str], alpha: float, coverage: float = 1.0):
+    cls = CrossSectionalBoostedModel if kind == "boosted" else CrossSectionalDriftModel
+    return cls(features=features, alpha=alpha, coverage_factor=coverage)
 
 
 def _spearman(a: np.ndarray, b: np.ndarray) -> float:
@@ -109,18 +125,18 @@ class WalkForward:
     def test_set(self, t: pd.Timestamp) -> pd.DataFrame:
         return self.labelled[self.labelled["date"] == t]
 
-    def predict(self, dates: List[pd.Timestamp], features: List[str], alpha: float, coverage: float = 1.0
-                ) -> Tuple[pd.DataFrame, pd.Series, pd.Series, List[Dict]]:
+    def predict(self, dates: List[pd.Timestamp], features: List[str], alpha: float, coverage: float = 1.0,
+                kind: str = "ridge") -> Tuple[pd.DataFrame, pd.Series, pd.Series, List[Dict]]:
         preds, ys, ds, models = [], [], [], []
         for t in dates:
             train, test = self.train_set(t), self.test_set(t)
             if len(train) < 5000 or len(test) < 50:
                 continue
-            m = CrossSectionalDriftModel(features=features, alpha=alpha, coverage_factor=coverage).fit(train)
+            m = make_model(kind, features, alpha, coverage).fit(train)
             preds.append(m.predict_quantiles(test))
             ys.append(test["label"])
             ds.append(test["date"])
-            models.append({"cutoff": str(t.date()), "model": m.to_dict()})
+            models.append({"cutoff": str(t.date()), "model": m})
         return pd.concat(preds), pd.concat(ys), pd.concat(ds), models
 
     def baselines(self, dates: List[pd.Timestamp]) -> Dict[str, Dict]:
@@ -139,36 +155,40 @@ class WalkForward:
         rep.validation_period = {"first": str(val_dates[0].date()), "last": str(val_dates[-1].date())}
         rep.holdout_period = {"first": str(hold_dates[0].date()), "last": str(hold_dates[-1].date())}
 
-        best = None
-        for (name, feats), alpha in product(FEATURE_SETS.items(), ALPHAS):
-            p, y, d, _ = self.predict(val_dates, feats, alpha)
-            sc = score(p, y, d)
-            rep.candidates.append({"feature_set": name, "alpha": alpha, "validation": sc})
-            if best is None or sc["pinball"] < best[2]["pinball"]:
-                best = (name, alpha, sc, p, y)
+        grid = [("ridge", name, feats, alpha) for (name, feats), alpha in product(FEATURE_SETS.items(), ALPHAS)]
+        if _has_sklearn():
+            grid += [("boosted", "all_technical", FEATURE_SETS["all_technical"], l2) for l2 in BOOSTED_L2]
 
-        name, alpha, _, p, y = best
+        best = None
+        for kind, name, feats, alpha in grid:
+            p, y, d, _ = self.predict(val_dates, feats, alpha, kind=kind)
+            sc = score(p, y, d)
+            rep.candidates.append({"model": kind, "feature_set": name, "alpha": alpha, "validation": sc})
+            if best is None or sc["pinball"] < best[3]["pinball"]:
+                best = (kind, name, alpha, sc, p, y)
+
+        kind, name, alpha, _, p, y = best
         # Band width that holds 80% of validation outcomes
         sd = (p["q90"] - p["q50"]).to_numpy() / Z90
         coverage = float(np.quantile(np.abs(y.to_numpy() - p["q50"].to_numpy()) / (Z90 * sd), 0.80))
         rep.selected = {
-            "feature_set": name, "features": FEATURE_SETS[name], "alpha": alpha,
+            "model": kind, "feature_set": name, "features": FEATURE_SETS[name], "alpha": alpha,
             "coverage_factor": round(coverage, 4),
             "selection_rule": "lowest validation pinball loss; band scaled to 80% validation coverage",
         }
 
-        p_h, y_h, d_h, models_h = self.predict(hold_dates, FEATURE_SETS[name], alpha, coverage)
+        p_h, y_h, d_h, models_h = self.predict(hold_dates, FEATURE_SETS[name], alpha, coverage, kind=kind)
         rep.holdout = {"model": score(p_h, y_h, d_h), **self.baselines(hold_dates)}
 
-        p_v, y_v, d_v, models_v = self.predict(val_dates, FEATURE_SETS[name], alpha, coverage)
+        p_v, y_v, d_v, models_v = self.predict(val_dates, FEATURE_SETS[name], alpha, coverage, kind=kind)
         p_all, y_all, d_all = pd.concat([p_v, p_h]), pd.concat([y_v, y_h]), pd.concat([d_v, d_h])
         rep.full_period = {"model": score(p_all, y_all, d_all), **self.baselines(self.test_dates)}
         rep.fold_models = models_v + models_h
         return rep
 
-    def fit_latest(self, selected: Dict, cutoff: Optional[pd.Timestamp] = None) -> CrossSectionalDriftModel:
+    def fit_latest(self, selected: Dict, cutoff: Optional[pd.Timestamp] = None):
         """Model on every realised label before `cutoff` (default: after the last label)."""
         cutoff = cutoff or (self.labelled["label_end_ts"].max() + pd.Timedelta(days=1))
-        return CrossSectionalDriftModel(
-            features=selected["features"], alpha=selected["alpha"], coverage_factor=selected["coverage_factor"]
+        return make_model(
+            selected.get("model", "ridge"), selected["features"], selected["alpha"], selected["coverage_factor"]
         ).fit(self.train_set(cutoff))

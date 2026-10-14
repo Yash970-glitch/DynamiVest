@@ -12,6 +12,7 @@ Usage: .venv/bin/python scripts/train_technical_model.py
 """
 
 import json
+import pickle
 import sys
 import time
 from datetime import date
@@ -42,8 +43,8 @@ def write_markdown(rep: dict, path: Path):
         f"Validation (model selection): {rep['validation_period']['first']} to {rep['validation_period']['last']}",
         f"Holdout (reported once): {rep['holdout_period']['first']} to {rep['holdout_period']['last']}",
         "",
-        f"Selected: feature set `{rep['selected']['feature_set']}` ({', '.join(rep['selected']['features'])}), "
-        f"ridge alpha {rep['selected']['alpha']:g}, band factor {rep['selected']['coverage_factor']}.",
+        f"Selected: {rep['selected'].get('model', 'ridge')} model, feature set `{rep['selected']['feature_set']}` ({', '.join(rep['selected']['features'])}), "
+        f"regularisation {rep['selected']['alpha']:g}, band factor {rep['selected']['coverage_factor']}.",
         "",
     ]
     for title, block in (("Holdout (out-of-sample)", rep["holdout"]), ("Full test period", rep["full_period"])):
@@ -58,10 +59,10 @@ def write_markdown(rep: dict, path: Path):
             )
         lines.append("")
     lines += ["## Validation candidates", "",
-              "| Feature set | Alpha | Pinball | IC mean | Hit rate | Coverage |", "|---|---|---|---|---|---|"]
+              "| Model | Feature set | Alpha / L2 | Pinball | IC mean | Hit rate | Coverage |", "|---|---|---|---|---|---|---|"]
     for c in rep["candidates"]:
         v = c["validation"]
-        lines.append(f"| {c['feature_set']} | {c['alpha']:g} | {_fmt(v['pinball'])} | {_fmt(v['ic_mean'])} | "
+        lines.append(f"| {c.get('model', 'ridge')} | {c['feature_set']} | {c['alpha']:g} | {_fmt(v['pinball'])} | {_fmt(v['ic_mean'])} | "
                      f"{_fmt(v['hit_rate'], True)} | {_fmt(v['coverage_80'], True)} |")
     lines += ["", "Hit rate for `zero_return` is near zero by construction (a zero forecast has no sign).",
               "IC t-statistics below 2 mean ranking skill is not distinguishable from noise."]
@@ -85,9 +86,12 @@ def main():
     out = ROOT / "models" / "technical"
     out.mkdir(parents=True, exist_ok=True)
     d = rep.to_dict()
-    (out / "fold_models.json").write_text(json.dumps(d.pop("fold_models")))
+    folds = d.pop("fold_models")
+    with open(out / "models.pkl", "wb") as fh:
+        pickle.dump({"folds": folds, "latest": {"cutoff": latest.train_end_, "model": latest}}, fh)
     (out / "report.json").write_text(json.dumps(d, indent=1))
-    (out / "latest_model.json").write_text(json.dumps({"cutoff": latest.train_end_, "model": latest.to_dict()}))
+    for stale in ("fold_models.json", "latest_model.json"):
+        (out / stale).unlink(missing_ok=True)
     write_markdown(d, ROOT / "reports" / "technical_walkforward.md")
 
     h = d["holdout"]

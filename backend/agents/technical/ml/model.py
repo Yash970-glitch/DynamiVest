@@ -110,6 +110,64 @@ class CrossSectionalDriftModel:
         return m
 
 
+@dataclass
+class CrossSectionalBoostedModel(CrossSectionalDriftModel):
+    """
+    Same target, drift and band construction as the ridge model, with the
+    relative return from a shallow gradient-boosted tree ensemble
+    (scikit-learn HistGradientBoostingRegressor). `alpha` is used as the
+    L2 regularisation of the leaves.
+    """
+
+    max_iter: int = 200
+    learning_rate: float = 0.05
+    max_depth: int = 3
+    estimator_: object = None
+
+    def fit(self, train: pd.DataFrame) -> "CrossSectionalBoostedModel":
+        from sklearn.ensemble import HistGradientBoostingRegressor
+
+        date_mean = train.groupby("date")["label"].transform("mean")
+        y = np.clip((train["label"] - date_mean).to_numpy() / _vol_scale(train), -6, 6)
+        y = y - y.mean()
+        X = train[self.features].to_numpy(dtype=float)
+        self.estimator_ = HistGradientBoostingRegressor(
+            max_iter=self.max_iter, learning_rate=self.learning_rate, max_depth=self.max_depth,
+            l2_regularization=self.alpha, min_samples_leaf=200, random_state=0,
+        ).fit(X, y)
+        resid = y - self.estimator_.predict(X)
+        q10, q90 = np.quantile(resid, [0.10, 0.90])
+        self.resid_sd_ = float((q90 - q10) / (2 * Z90))
+        self.coef_ = np.zeros(len(self.features))
+        self.drift_ = float(train["label"].mean())
+        self.market_sd_ = float(train.groupby("date")["label"].mean().std())
+        self.n_train_ = int(len(train))
+        self.train_start_ = str(pd.Timestamp(train["date"].min()).date())
+        self.train_end_ = str(pd.Timestamp(train["label_end_date"].max()).date()) if "label_end_date" in train else ""
+        return self
+
+    def predict_quantiles(self, df: pd.DataFrame) -> pd.DataFrame:
+        scale = _vol_scale(df)
+        rel = self.estimator_.predict(df[self.features].to_numpy(dtype=float)) * scale
+        med = self.drift_ + rel
+        sd = np.sqrt((self.resid_sd_ * scale) ** 2 + self.market_sd_ ** 2) * self.coverage_factor
+        return pd.DataFrame(
+            {"q10": med - Z90 * sd, "q50": med, "q90": med + Z90 * sd, "relative": rel},
+            index=df.index,
+        )
+
+    def contributions(self, row: pd.Series) -> Dict[str, float]:
+        # Trees have no additive coefficients; report the total relative tilt only.
+        rel = float(self.predict_quantiles(row.to_frame().T)["relative"].iloc[0])
+        return {"boosted_relative_return": float(round(rel * 100, 3))}
+
+    def to_dict(self) -> Dict:
+        d = super().to_dict()
+        d.update({"kind": "cross_sectional_boosted", "max_iter": self.max_iter,
+                  "learning_rate": self.learning_rate, "max_depth": self.max_depth})
+        return d
+
+
 class GBMBaseline:
     """Analytic version of the previous Monte Carlo GBM baseline."""
 

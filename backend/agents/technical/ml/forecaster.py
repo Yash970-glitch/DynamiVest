@@ -12,6 +12,7 @@ the agent falls back to the labelled GBM baseline.
 
 import json
 import logging
+import pickle
 from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
@@ -27,18 +28,18 @@ from backend.agents.technical.schema import ForecastPathPoint, PriceForecast
 logger = logging.getLogger(__name__)
 
 MODEL_DIR = Path(__file__).resolve().parents[4] / "models" / "technical"
-MODEL_VERSION = "xs-drift-ridge-v1"
+MODEL_VERSION = "xs-drift-v1"
 
 
 @lru_cache(maxsize=1)
 def _load_artifacts(model_dir: str = str(MODEL_DIR)) -> Optional[Dict]:
     d = Path(model_dir)
-    if not (d / "report.json").exists() or not (d / "fold_models.json").exists():
+    if not (d / "report.json").exists() or not (d / "models.pkl").exists():
         return None
     report = json.loads((d / "report.json").read_text())
-    folds = json.loads((d / "fold_models.json").read_text())
-    latest = json.loads((d / "latest_model.json").read_text()) if (d / "latest_model.json").exists() else None
-    return {"report": report, "folds": folds, "latest": latest}
+    with open(d / "models.pkl", "rb") as fh:  # written locally by scripts/train_technical_model.py
+        models = pickle.load(fh)
+    return {"report": report, "folds": models["folds"], "latest": models.get("latest")}
 
 
 @lru_cache(maxsize=4)
@@ -52,15 +53,19 @@ def _panel_for(as_of: Optional[date]) -> pd.DataFrame:
         conn.close()
 
 
-def _pick_model(art: Dict, as_of: Optional[date]) -> Tuple[Optional[CrossSectionalDriftModel], str]:
+def _as_model(m):
+    return CrossSectionalDriftModel.from_dict(m) if isinstance(m, dict) else m
+
+
+def _pick_model(art: Dict, as_of: Optional[date]):
     if as_of is None or as_of >= date.today():
         if art.get("latest"):
-            return CrossSectionalDriftModel.from_dict(art["latest"]["model"]), art["latest"]["cutoff"]
+            return _as_model(art["latest"]["model"]), art["latest"]["cutoff"]
     eligible = [f for f in art["folds"] if date.fromisoformat(f["cutoff"]) <= (as_of or date.today())]
     if not eligible:
         return None, ""
     f = eligible[-1]
-    return CrossSectionalDriftModel.from_dict(f["model"]), f["cutoff"]
+    return _as_model(f["model"]), f["cutoff"]
 
 
 def _skill_text(holdout: Dict) -> str:
@@ -141,7 +146,8 @@ def trained_forecast(company_id: int, as_of: Optional[date], horizon_days: int =
         forecast_path=path,
         sample_paths_count=0,
         methodology=(
-            f"Median = universe 21-day drift ({model.drift_ * 100:+.2f}%) + ridge-predicted relative return "
+            f"Median = universe 21-day drift ({model.drift_ * 100:+.2f}%) + "
+            f"{'gradient-boosted' if 'Boosted' in type(model).__name__ else 'ridge'}-predicted relative return "
             f"from per-date z-scored features {', '.join(f.replace('z_', '') for f in model.features)}; "
             f"band = stock residual spread x own volatility combined with market dispersion, scaled to 80% "
             f"coverage on validation data. Trained on labels realised before {cutoff}; "
