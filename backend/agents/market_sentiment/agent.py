@@ -34,6 +34,10 @@ from backend.agents.common.evidence_store import AgentEvidenceStore
 logger = logging.getLogger(__name__)
 
 
+class _SkipPersist(Exception):
+    pass
+
+
 class MarketSentimentAgent:
     """Master Market Intelligence & Sentiment Agent."""
 
@@ -55,6 +59,9 @@ class MarketSentimentAgent:
         If prices_df is None, queries the PostgreSQL database.
         """
         data_quality_notes = []
+        # Only analyses built from the database are persisted; caller-supplied
+        # frames (tests, simulations) must never overwrite the shared MARKET evidence.
+        persist = prices_df is None
 
         if prices_df is None:
             prices_df, notes = self.fetch_aligned_market_data(as_of_date)
@@ -135,6 +142,8 @@ class MarketSentimentAgent:
         )
 
         try:
+            if not persist:
+                raise _SkipPersist()
             self.evidence_store.save_analysis(
                 entity_id="MARKET",
                 agent_type="MARKET_INTELLIGENCE",
@@ -151,6 +160,8 @@ class MarketSentimentAgent:
                 },
                 pit_as_of=as_of_date,
             )
+        except _SkipPersist:
+            pass
         except Exception as ex:
             logger.warning("Failed to persist market intelligence to evidence store: %s", ex)
 

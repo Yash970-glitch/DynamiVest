@@ -216,7 +216,7 @@ def fetch_gdelt(company_name: str, symbol: str, start: datetime, end: datetime, 
         f"&maxrecords={max_records}&query={quote_plus(query)}"
         f"&startdatetime={start:%Y%m%d%H%M%S}&enddatetime={end:%Y%m%d%H%M%S}"
     )
-    for attempt in range(3):
+    for attempt in range(2):
         with _GDELT_LOCK:
             wait = 5.5 - (time.time() - _GDELT_LAST[0])
             if wait > 0:
@@ -225,7 +225,7 @@ def fetch_gdelt(company_name: str, symbol: str, start: datetime, end: datetime, 
             _GDELT_LAST[0] = time.time()
         if r.status_code != 429:
             break
-        time.sleep(10 * (attempt + 1))
+        time.sleep(6)
     if r.status_code == 429:
         raise RuntimeError("GDELT rate limited")
     r.raise_for_status()

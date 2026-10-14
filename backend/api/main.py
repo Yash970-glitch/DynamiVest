@@ -6,7 +6,9 @@ import os
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
 
 from backend.api.routes.health import router as health_router
 from backend.api.routes.analysis import router as analysis_router
@@ -70,5 +72,16 @@ def root():
         "version": "1.0.0",
         "status": "ONLINE",
         "documentation": "/docs",
+        "ui": "/ui/",
         "health": "/api/v1/health",
     }
+
+
+# Web UI (static, no build step)
+_UI_DIR = Path(__file__).resolve().parents[2] / "frontend"
+if _UI_DIR.exists():
+    app.mount("/ui", StaticFiles(directory=str(_UI_DIR), html=True), name="ui")
+
+    @app.get("/app", include_in_schema=False)
+    def _ui_redirect():
+        return RedirectResponse(url="/ui/")

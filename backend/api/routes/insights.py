@@ -114,10 +114,13 @@ def prices(symbol: str, days: int = 750, as_of_date: Optional[date] = None):
 # specialist outputs
 # ---------------------------------------------------------------------------
 
-def _latest_or_run(agent_type: str, symbol: str, as_of_date: Optional[date], runner, max_age_days: int = 3):
+def _latest_or_run(agent_type: str, symbol: str, as_of_date: Optional[date], runner, max_age_days: int = 3,
+                   required_key: Optional[str] = None):
     store = AgentEvidenceStore()
     try:
         ev = store.get_latest_analysis(symbol, agent_type, max_age_days=max_age_days, as_of_date=as_of_date)
+        if ev is not None and required_key and not ev["structured_output"].get(required_key):
+            ev = None  # snapshot from an older agent version
         if ev is None:
             runner()
             ev = store.get_latest_analysis(symbol, agent_type, as_of_date=as_of_date)
@@ -141,7 +144,7 @@ def fundamental(symbol: str, as_of_date: Optional[date] = None, refresh: bool = 
     run = lambda: FundamentalAnalysisAgent().analyze(c.symbol, as_of_date=as_of_date)
     if refresh:
         run()
-    return _latest_or_run("FUNDAMENTAL", c.symbol, as_of_date, run)
+    return _latest_or_run("FUNDAMENTAL", c.symbol, as_of_date, run, required_key="research_report")
 
 
 @router.get("/technical/{symbol}", summary="Technical state and validated forecast")
@@ -156,7 +159,7 @@ def technical(symbol: str, as_of_date: Optional[date] = None, refresh: bool = Fa
     run = lambda: TechnicalAnalysisAgent().analyze(c.symbol, as_of_date=as_of_date)
     if refresh:
         run()
-    return _latest_or_run("TECHNICAL", c.symbol, as_of_date, run, max_age_days=1)
+    return _latest_or_run("TECHNICAL", c.symbol, as_of_date, run, max_age_days=1, required_key="price_forecast")
 
 
 @router.get("/news/{symbol}", summary="Multi-source news, sentiment, event study and relative behaviour")
@@ -171,7 +174,7 @@ def news(symbol: str, as_of_date: Optional[date] = None, refresh: bool = False):
     run = lambda: NewsIntelligenceAgent().get_company_hub_state(c.symbol, as_of_date=as_of_date, refresh=True)
     if refresh:
         run()
-    return _latest_or_run("NEWS", c.symbol, as_of_date, run, max_age_days=1)
+    return _latest_or_run("NEWS", c.symbol, as_of_date, run, max_age_days=1, required_key="multi_source_sentiment")
 
 
 @router.get("/market", summary="Market regime and sector rotation")

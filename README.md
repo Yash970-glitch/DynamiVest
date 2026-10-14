@@ -86,12 +86,46 @@ python -m backend.database.migrations.runner
 
 ---
 
+## Running Locally (web UI + API)
+
+```bash
+python -m backend.database.migrations.runner        # applies migrations 013-015 (price quality, news hub, event returns)
+.venv/bin/python scripts/run_price_quality.py         # fix split/bonus breaks and mixed-security segments
+.venv/bin/python scripts/train_technical_model.py     # walk-forward train + validate (writes models/technical/)
+.venv/bin/python scripts/refresh_news.py feeds        # Economic Times + Moneycontrol RSS
+.venv/bin/python scripts/refresh_news.py nse-backfill --years 2   # NSE filings history (slow, resumable)
+.venv/bin/python scripts/run_event_study.py           # price reaction to news (reports/news_event_study.md)
+ollama serve & ollama pull qwen2.5:3b                 # optional: local LLM for cited explanations
+.venv/bin/uvicorn backend.api.main:app --host 127.0.0.1 --port 8000
+```
+
+Then open **http://127.0.0.1:8000/ui/**. Pick a stock, optionally set an *as of* date, and the UI runs the
+agents in the background and shows: overview (heuristic estimates labelled as such, decomposition, price vs
+NIFTY 50), a cited explanation with a question box, the fundamental research report, the technical forecast
+with its out-of-sample record, multi-source news with event studies and relative behaviour, and the market regime.
+Deep links work: `/ui/#TCS@2025-03-03/fundamental`.
+
+Environment options: `DYNAMIVEST_LLM_MODEL` (default `qwen2.5:3b`), `OLLAMA_HOST`, `DYNAMIVEST_API_KEY`
+(require `X-API-Key` on `/api/v1`), `DYNAMIVEST_CORS_ORIGINS`.
+
+### Honesty and point-in-time rules
+
+* Every agent takes `as_of_date`. Prices, features and index data are cut at that date; financial statements
+  count only once filed (result date, else period end + 60 days annual / + 45 days quarterly).
+* Historical runs never reuse evidence computed with later data, and live runs never reuse historical snapshots.
+* The technical forecaster is selected and scored by walk-forward validation; see
+  `reports/technical_walkforward.md`. It shows no reliable directional skill out of sample, and says so.
+* Expected returns and scenario probabilities remain heuristic and are flagged `is_heuristic` with a methodology.
+* The explainer keeps a sentence only if every number in it is found in the cited data.
+
+---
+
 ## Running the API Server
 
 Start the local FastAPI development server:
 
 ```bash
-.venv/bin/uvicorn backend.api.main:app --host 0.0.0.0 --port 8000 --reload
+.venv/bin/uvicorn backend.api.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 Once running:
@@ -118,10 +152,10 @@ Once running:
   ```
 
 ### Automated Test Suite
-Run all 84 automated unit and integration tests:
+Run the test suite (uses the local Postgres for the DB-backed tests):
 
 ```bash
-.venv/bin/python -m unittest discover tests
+.venv/bin/python -m pytest -q
 ```
 
 ---
