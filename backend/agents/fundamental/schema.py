@@ -279,6 +279,8 @@ class FundamentalAnalysisReport:
     data_quality: DataQualityAudit = field(default_factory=DataQualityAudit)
     diagnostic_requests: List[DataDiagnosticRequest] = field(default_factory=list)
     analysis_timestamp: datetime = field(default_factory=datetime.now)
+    research_report: Optional[Dict[str, Any]] = None  # ResearchReport.to_dict()
+    as_of_date: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -295,4 +297,6 @@ class FundamentalAnalysisReport:
             "data_quality": self.data_quality.to_dict(),
             "diagnostic_requests": [d.to_dict() for d in self.diagnostic_requests],
             "analysis_timestamp": self.analysis_timestamp.isoformat(),
+            "research_report": self.research_report,
+            "as_of_date": self.as_of_date,
         }

@@ -45,6 +45,10 @@ from backend.agents.fundamental.data_quality import DataQualityAuditor
 from backend.agents.common.evidence_store import AgentEvidenceStore
 from backend.agents.common.point_in_time import effective_as_of, financials_available_sql
 from backend.agents.common.symbol_resolver import resolve_company
+from backend.agents.fundamental.research_data import (
+    load_daily_closes, load_quarterly_income, peer_valuations, ttm_series, valuation_history,
+)
+from backend.agents.fundamental.research_report import ResearchReportBuilder
 
 logger = logging.getLogger(__name__)
 
@@ -287,6 +291,17 @@ class FundamentalAnalysisAgent:
             last_close_price=round(last_price, 2),
         )
 
+        research = None
+        try:
+            research = self._build_research_report(
+                company_id=company_id, symbol=resolved_sym, company_name=company_name,
+                industry_id=ind_id, sector_id=sec_id, is_financial=is_financial, pit_date=pit_date,
+                df_inc_a=df_inc_a, df_bal_a=df_bal_a, df_cf_a=df_cf_a, forensics=forensics,
+            )
+        except Exception as ex:
+            logger.warning("Research report failed for %s: %s", resolved_sym, ex, exc_info=True)
+            self.connection.rollback()
+
         report = FundamentalAnalysisReport(
             metadata=meta,
             dupont_analysis=dupont,
@@ -301,6 +316,8 @@ class FundamentalAnalysisAgent:
             data_quality=data_quality,
             diagnostic_requests=all_diagnostics,
             analysis_timestamp=datetime.now(),
+            research_report=research.to_dict() if research else None,
+            as_of_date=str(pit_date),
         )
 
         # Persist machine-readable snapshot to AgentEvidenceStore
@@ -331,6 +348,54 @@ class FundamentalAnalysisAgent:
             logger.warning("Failed to persist fundamental analysis to evidence store: %s", ex)
 
         return report
+
+    def _build_research_report(
+        self, company_id, symbol, company_name, industry_id, sector_id, is_financial, pit_date,
+        df_inc_a, df_bal_a, df_cf_a, forensics,
+    ):
+        """Point-in-time research report: quality, growth, margins, balance sheet,
+        cash flow, valuation vs history and peers, red flags, thesis and risks."""
+        from datetime import timedelta
+
+        conn = self.connection
+        inc_q = load_quarterly_income(conn, [company_id], pit_date)
+        ttm = ttm_series(inc_q)
+        if not ttm.empty:
+            ttm["available"] = pd.to_datetime(ttm["available"])
+            ttm = ttm[ttm["available"] <= pd.Timestamp(pit_date)]
+        ttm_latest = ttm.sort_values("period_end").iloc[-1].to_dict() if not ttm.empty else {}
+
+        closes = load_daily_closes(conn, [company_id], pit_date, start=pit_date - timedelta(days=365 * 6))
+        price = float(closes["close"].iloc[-1]) if not closes.empty else None
+        price_date = closes["d"].iloc[-1] if not closes.empty else None
+        eq = pd.DataFrame()
+        if not df_bal_a.empty:
+            eq = df_bal_a[["period_end", "result_date"]].copy()
+            reserves = pd.to_numeric(df_bal_a.get("reserves"), errors="coerce")
+            capital = pd.to_numeric(df_bal_a.get("equity_capital"), errors="coerce").fillna(0)
+            eq["total_equity"] = pd.to_numeric(df_bal_a["total_equity"], errors="coerce").fillna(capital + reserves)
+        vh = valuation_history(closes, ttm, eq, company_id)
+
+        cur = conn.cursor()
+        try:
+            if industry_id:
+                cur.execute("SELECT company_id FROM companies WHERE industry_id = %s", (industry_id,))
+            else:
+                cur.execute("SELECT company_id FROM companies WHERE sector_id = %s", (sector_id,))
+            peer_ids = [r[0] for r in cur.fetchall()]
+            if len(peer_ids) < 4 and sector_id:
+                cur.execute("SELECT company_id FROM companies WHERE sector_id = %s", (sector_id,))
+                peer_ids = list({*peer_ids, *[r[0] for r in cur.fetchall()]})
+        finally:
+            cur.close()
+        peers = peer_valuations(conn, peer_ids[:40], pit_date) if peer_ids else pd.DataFrame()
+
+        return ResearchReportBuilder(
+            symbol=symbol, company_name=company_name, as_of=pit_date, is_financial=is_financial,
+            inc_a=df_inc_a, bal_a=df_bal_a, cf_a=df_cf_a, inc_q=inc_q,
+            price=price, price_date=price_date, ttm=ttm_latest, valuation_hist=vh, peers=peers,
+            forensics=forensics.to_dict() if forensics is not None else None,
+        ).build()
 
     def _synthesize_fundamental_verdict(
         self,
