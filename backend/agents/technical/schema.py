@@ -139,6 +139,10 @@ class PriceForecast:
     sample_paths_count: int = 20
     methodology: str = ""
     is_heuristic: bool = True  # True unless the model was validated out-of-sample
+    skill_assessment: str = ""  # Plain-language summary of out-of-sample skill
+    validation: Dict[str, Any] = field(default_factory=dict)  # Holdout metrics vs baselines
+    baseline_comparison: Dict[str, Any] = field(default_factory=dict)  # GBM baseline for the same date
+    feature_contributions: Dict[str, float] = field(default_factory=dict)  # % log-return per feature
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)

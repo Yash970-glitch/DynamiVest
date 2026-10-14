@@ -22,3 +22,6 @@ data/
 # macOS
 .DS_Store
 
+
+# Trained model artefacts (rebuild with scripts/train_technical_model.py)
+models/

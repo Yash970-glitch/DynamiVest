@@ -26,6 +26,7 @@ from backend.agents.technical.deterministic import DeterministicTechnicalAnalyze
 from backend.agents.technical.market_structure import MarketStructureAnalyzer
 from backend.agents.technical.pattern_model import PatternRelationshipModel
 from backend.agents.technical.baseline_forecaster import GBMBaselineForecaster
+from backend.agents.technical.ml.forecaster import trained_forecast
 from backend.agents.technical.calibration import SelfLearningCalibrator
 from backend.agents.common.evidence_store import AgentEvidenceStore
 from backend.agents.common.point_in_time import effective_as_of
@@ -127,13 +128,21 @@ class TechnicalAnalysisAgent:
         pattern_res = PatternRelationshipModel.analyze(df_features, df_prices, sequence_len=10, top_k=15)
 
         # D. Baseline Probabilistic Price Path Forecast with calibration
-        calibrated_params = self.calibrator.get_calibrated_parameters(symbol=resolved_symbol, as_of_date=pit_date)
-        forecast_res = self.forecaster.forecast(
-            df_prices,
-            horizon_days=forecast_horizon_days,
-            temperature=calibrated_params.get("temperature"),
-            interval_multiplier=calibrated_params.get("interval_multiplier", 1.0),
-        )
+        # Trained, walk-forward-validated model when artefacts exist; otherwise
+        # the labelled GBM baseline.
+        forecast_res = None
+        try:
+            forecast_res = trained_forecast(company_id, as_of_date, horizon_days=forecast_horizon_days)
+        except Exception as ex:
+            logger.warning("Trained technical forecaster unavailable for %s: %s", resolved_symbol, ex)
+        if forecast_res is None:
+            calibrated_params = self.calibrator.get_calibrated_parameters(symbol=resolved_symbol, as_of_date=pit_date)
+            forecast_res = self.forecaster.forecast(
+                df_prices,
+                horizon_days=forecast_horizon_days,
+                temperature=calibrated_params.get("temperature"),
+                interval_multiplier=calibrated_params.get("interval_multiplier", 1.0),
+            )
 
         # 5. Build Synthesis & Conflict Analysis
         synthesis = self._synthesize_evidence(
@@ -252,15 +261,15 @@ class TechnicalAnalysisAgent:
 
         if pattern_bullish and forecast_bullish:
             supporting.append(
-                f"Pattern Model ({pattern_res.probability_upward_20d*100:.0f}% upward prob) agrees with the baseline forecast (+{forecast_res.expected_forward_return_pct:.2f}% median trajectory)."
+                f"Pattern Model ({pattern_res.probability_upward_20d*100:.0f}% upward prob) agrees with the price forecast (+{forecast_res.expected_forward_return_pct:.2f}% median trajectory)."
             )
         elif not pattern_bullish and not forecast_bullish:
             supporting.append(
-                f"Pattern Model ({pattern_res.probability_downward_20d*100:.0f}% downward prob) aligns with the baseline forecast's downside ({forecast_res.expected_forward_return_pct:.2f}%)."
+                f"Pattern Model ({pattern_res.probability_downward_20d*100:.0f}% downward prob) aligns with the price forecast's downside ({forecast_res.expected_forward_return_pct:.2f}%)."
             )
         else:
             conflicts.append(
-                f"Divergence between Pattern Model (P(Up)={pattern_res.probability_upward_20d*100:.0f}%) and the baseline forecast ({forecast_res.expected_forward_return_pct:+.2f}% expected return)."
+                f"Divergence between Pattern Model (P(Up)={pattern_res.probability_upward_20d*100:.0f}%) and the price forecast ({forecast_res.expected_forward_return_pct:+.2f}% expected return)."
             )
 
         # 5. Support / Resistance Proximity
@@ -303,7 +312,7 @@ class TechnicalAnalysisAgent:
 
         headline = f"{tech_state.trend_state} with {tech_state.momentum_regime} momentum and {overall_bias.lower()} technical bias."
         expected_behavior = (
-            f"The statistical baseline (GBM) projects a {forecast_res.expected_forward_return_pct:+.2f}% median move over the next {forecast_res.forecast_horizon_days} trading days, "
+            f"The {forecast_res.model_version} forecast has a {forecast_res.expected_forward_return_pct:+.2f}% median move over the next {forecast_res.forecast_horizon_days} trading days, "
             f"with an uncertainty envelope between ₹{forecast_res.lower_bound_terminal_10th:.2f} (10th percentile) and ₹{forecast_res.upper_bound_terminal_90th:.2f} (90th percentile)."
         )
         uncertainty_desc = (

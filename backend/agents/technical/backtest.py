@@ -39,7 +39,7 @@ class TechnicalBacktestEngine:
         self,
         symbol: str,
         horizon_days: int = 21,
-        step_days: int = 10,
+        step_days: Optional[int] = None,
         min_lookback_candles: int = 200,
         persist_to_db: bool = True,
     ) -> Dict[str, Any]:
@@ -98,6 +98,9 @@ class TechnicalBacktestEngine:
         start_idx = min_lookback_candles
         end_idx = total_candles - horizon_days
 
+        # Step by the horizon by default so trades never overlap and compounding
+        # the simulated P&L is valid.
+        step_days = step_days or horizon_days
         for t_0 in range(start_idx, end_idx, step_days):
             # Strict slice: zero lookahead
             hist_prices = df_prices.iloc[: t_0 + 1].copy().reset_index(drop=True)

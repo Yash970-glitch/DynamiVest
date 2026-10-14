@@ -194,6 +194,8 @@ class ReturnEngine:
             model = fc.get("model_version", "unknown")
             st_anchor = f"Technical price forecast ({model})"
             st_method = fc.get("methodology") or f"Median of {model} forecast paths."
+            if fc.get("skill_assessment"):
+                st_method += " " + fc["skill_assessment"]
             last_p = (technical_evidence.get("security_info") or {}).get("last_close_price") or fc.get("current_price") or 0.0
             if last_p:
                 p_10th = fc.get("lower_bound_terminal_10th", last_p * 0.95)

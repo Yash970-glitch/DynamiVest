@@ -56,10 +56,16 @@ class PatternRelationshipModel:
         # Merge price closes with features to compute forward returns
         df = df_features.copy()
         if "close_price" not in df.columns:
-            if "close_price" in df_prices.columns:
-                df["close_price"] = df_prices["close_price"].values[: len(df)]
+            # Align closes to feature rows by date, not by row position
+            if "close_price" in df_prices.columns and "feature_datetime" in df.columns:
+                px = df_prices[["candle_datetime", "close_price"]].copy()
+                px["_d"] = pd.to_datetime(px["candle_datetime"]).dt.date
+                df["_d"] = pd.to_datetime(df["feature_datetime"]).dt.date
+                df = df.merge(px[["_d", "close_price"]].drop_duplicates("_d"), on="_d", how="inner")
             else:
-                df["close_price"] = 100.0  # fallback
+                return cls._empty_analysis()
+            if len(df) < (sequence_len + min_history_buffer):
+                return cls._empty_analysis()
 
         # Calculate forward returns
         closes = df["close_price"].astype(float).values
@@ -106,8 +112,15 @@ class PatternRelationshipModel:
                 date_str = str(df.iloc[i].get("feature_datetime", f"Step-{i}"))[:10]
                 matches.append((sim, i, date_str))
 
+        # Keep only non-overlapping episodes: adjacent days are near-copies of the
+        # same setup and would make a handful of episodes look like many.
         matches.sort(key=lambda x: x[0], reverse=True)
-        selected_matches = matches[:top_k]
+        selected_matches = []
+        for m in matches:
+            if all(abs(m[1] - s_[1]) > max(sequence_len, 20) for s_ in selected_matches):
+                selected_matches.append(m)
+            if len(selected_matches) >= top_k:
+                break
 
         # Extract forward returns from matched historical points
         match_objects: List[HistoricalPatternMatch] = []
@@ -135,14 +148,19 @@ class PatternRelationshipModel:
         up_count = np.sum(returns_arr > 0)
         total_count = len(returns_arr)
 
-        prob_up = float(up_count / total_count) if total_count > 0 else 0.50
+        # Shrink toward the stock's own base rate of positive 20-day returns, with
+        # the weight of 10 pseudo-episodes, so 3 matches cannot claim 100%.
+        all_fwd = (closes[20:] - closes[:-20]) / np.where(closes[:-20] > 0, closes[:-20], np.nan)
+        base_rate = float(np.nanmean(all_fwd > 0)) if len(all_fwd) else 0.5
+        prior_n = 10.0
+        prob_up = float((up_count + prior_n * base_rate) / (total_count + prior_n))
         prob_down = 1.0 - prob_up
         expected_ret = float(np.mean(returns_arr)) if total_count > 0 else 0.0
         median_ret = float(np.median(returns_arr)) if total_count > 0 else 0.0
         std_ret = float(np.std(returns_arr)) if total_count > 0 else 0.0
 
         avg_similarity = float(np.mean([m.similarity_score for m in match_objects])) if match_objects else 0.50
-        confidence = float(min(1.0, avg_similarity * (len(match_objects) / float(top_k))))
+        confidence = float(min(1.0, avg_similarity * (total_count / (total_count + prior_n))))
 
         # Detect configuration narrative
         latest = df_features.iloc[-1]
