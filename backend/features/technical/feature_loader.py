@@ -40,7 +40,7 @@ class TechnicalFeatureLoader(BaseLoader):
                     low_price,
                     close_price,
                     volume
-                FROM price_history
+                FROM price_history_clean
                 WHERE company_id = %s AND timeframe = %s AND candle_datetime >= %s
                 ORDER BY candle_datetime ASC;
             """
@@ -54,7 +54,7 @@ class TechnicalFeatureLoader(BaseLoader):
                     low_price,
                     close_price,
                     volume
-                FROM price_history
+                FROM price_history_clean
                 WHERE company_id = %s AND timeframe = %s
                 ORDER BY candle_datetime ASC;
             """

@@ -51,14 +51,24 @@ class FundamentalScorecardEngine:
         ebitda_m = cls._float(latest.get("ebitda_margin")) or 0.0
         pat_m = cls._float(latest.get("pat_margin")) or 0.0
 
-        de = cls._float(latest.get("debt_to_equity")) or 0.0
-        da = cls._float(latest.get("debt_to_assets")) or 0.0
-        ic = cls._float(latest.get("interest_coverage")) or 10.0
-        cr = cls._float(latest.get("current_ratio")) or 1.5
-        qr = cls._float(latest.get("quick_ratio")) or 1.0
+        # Solvency and cash inputs stay None when missing. A missing value scores
+        # neutral (no points either way) instead of defaulting to a favourable value.
+        de = cls._float(latest.get("debt_to_equity"))
+        da = cls._float(latest.get("debt_to_assets"))
+        ic = cls._float(latest.get("interest_coverage"))
+        cr = cls._float(latest.get("current_ratio"))
+        qr = cls._float(latest.get("quick_ratio"))
 
-        cfo_pat = cls._float(latest.get("cfo_to_pat")) or 1.0
-        fcf_m = cls._float(latest.get("fcf_margin")) or 0.0
+        cfo_pat = cls._float(latest.get("cfo_to_pat"))
+        fcf_m = cls._float(latest.get("fcf_margin"))
+
+        missing_inputs = [
+            name for name, val in (
+                ("debt_to_equity", de), ("interest_coverage", ic), ("current_ratio", cr),
+                ("quick_ratio", qr), ("cfo_to_pat", cfo_pat), ("fcf_margin", fcf_m),
+                ("pe_ratio", cls._float(latest.get("pe_ratio"))),
+            ) if val is None
+        ]
 
         pe = cls._float(latest.get("pe_ratio"))
         pb = cls._float(latest.get("pb_ratio"))
@@ -135,28 +145,31 @@ class FundamentalScorecardEngine:
             s_score = 70.0
             if roa and roa >= 0.015:  # ROA > 1.5% is top tier for banks
                 s_score += 15.0
-            if de <= 6.0:  # Healthy leverage for banks
+            if de is not None and de <= 6.0:  # Healthy leverage for banks
                 s_score += 10.0
         else:
             s_score = 50.0
-            if de <= 0.05:  # Debt-free
-                s_score += 25.0
-            elif de <= 0.40:  # Low debt
-                s_score += 18.0
-            elif de > 1.50:
-                s_score -= 20.0
+            if de is not None:
+                if de <= 0.05:  # Debt-free
+                    s_score += 25.0
+                elif de <= 0.40:  # Low debt
+                    s_score += 18.0
+                elif de > 1.50:
+                    s_score -= 20.0
 
-            if ic >= 10.0:
-                s_score += 15.0
-            elif ic >= 4.0:
-                s_score += 8.0
-            elif ic < 2.0:
-                s_score -= 20.0
+            if ic is not None:
+                if ic >= 10.0:
+                    s_score += 15.0
+                elif ic >= 4.0:
+                    s_score += 8.0
+                elif ic < 2.0:
+                    s_score -= 20.0
 
-            if cr >= 1.5 and qr >= 1.0:
-                s_score += 10.0
-            elif cr < 1.0:
-                s_score -= 15.0
+            if cr is not None:
+                if cr >= 1.5 and (qr is None or qr >= 1.0):
+                    s_score += 10.0
+                elif cr < 1.0:
+                    s_score -= 15.0
 
         solvency_score = float(np.clip(s_score, 10.0, 99.0))
 
@@ -168,20 +181,22 @@ class FundamentalScorecardEngine:
         c_score += (piotroski_score / 9.0) * 25.0
 
         # CFO / PAT Cash Conversion
-        if cfo_pat >= 1.0:
-            c_score += 15.0
-        elif cfo_pat >= 0.75:
-            c_score += 8.0
-        elif cfo_pat < 0.40:
-            c_score -= 15.0
+        if cfo_pat is not None:
+            if cfo_pat >= 1.0:
+                c_score += 15.0
+            elif cfo_pat >= 0.75:
+                c_score += 8.0
+            elif cfo_pat < 0.40:
+                c_score -= 15.0
 
         # FCF Margin
-        if fcf_m >= 0.15:
-            c_score += 12.0
-        elif fcf_m >= 0.05:
-            c_score += 6.0
-        elif fcf_m < 0.0:
-            c_score -= 10.0
+        if fcf_m is not None:
+            if fcf_m >= 0.15:
+                c_score += 12.0
+            elif fcf_m >= 0.05:
+                c_score += 6.0
+            elif fcf_m < 0.0:
+                c_score -= 10.0
 
         # Sloan Accrual check
         if sloan_ratio is not None:
@@ -222,12 +237,14 @@ class FundamentalScorecardEngine:
         # ---------------------------------------------------------------------
         # Overall Score & Letter Grade
         # ---------------------------------------------------------------------
-        # Quality-weighted formula (Solvency, Profitability, and Cash flow are core)
+        # Quality pillars dominate; valuation is included at 15% so an expensive
+        # stock is not graded as if price did not matter.
         overall_score = (
-            (growth_score * 0.20)
-            + (profitability_score * 0.30)
-            + (solvency_score * 0.25)
-            + (cash_score * 0.25)
+            (growth_score * 0.17)
+            + (profitability_score * 0.26)
+            + (solvency_score * 0.21)
+            + (cash_score * 0.21)
+            + (valuation_score * 0.15)
         )
         overall_score = float(np.clip(overall_score, 10.0, 99.0))
 
@@ -259,6 +276,7 @@ class FundamentalScorecardEngine:
             overall_fundamental_score=round(overall_score, 1),
             health_grade=grade,
             grade_narrative=narrative,
+            missing_inputs=missing_inputs,
         )
 
     @classmethod

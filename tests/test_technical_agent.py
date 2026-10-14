@@ -6,7 +6,7 @@ Tests:
 2. Deterministic Technical Analyzer
 3. Market Structure & Support / Resistance Analyzer
 4. Pattern & Relationship Model
-5. Kronos Forecasting Engine
+5. Baseline Forecasting Engine
 6. Technical Analysis Agent end-to-end integration
 """
 
@@ -20,8 +20,8 @@ from backend.agents.technical.schema import (
     IndicatorEvidence,
     HistoricalPatternMatch,
     PatternRelationshipAnalysis,
-    KronosPathPoint,
-    KronosForecast,
+    ForecastPathPoint,
+    PriceForecast,
     PriceLevelZone,
     SupportResistanceAnalysis,
     TechnicalSynthesis,
@@ -31,7 +31,7 @@ from backend.agents.technical.schema import (
 from backend.agents.technical.deterministic import DeterministicTechnicalAnalyzer
 from backend.agents.technical.market_structure import MarketStructureAnalyzer
 from backend.agents.technical.pattern_model import PatternRelationshipModel
-from backend.agents.technical.kronos_engine import KronosEngine
+from backend.agents.technical.baseline_forecaster import GBMBaselineForecaster
 
 
 def _generate_mock_data(n: int = 200):
@@ -126,9 +126,9 @@ def test_pattern_relationship_model():
     assert res.detected_configuration != ""
 
 
-def test_kronos_engine_forecasting():
+def test_forecaster_forecasting():
     df_prices, _ = _generate_mock_data(100)
-    engine = KronosEngine(sample_count=10)
+    engine = GBMBaselineForecaster(sample_count=10)
     forecast = engine.forecast(df_prices, horizon_days=15)
 
     assert forecast.forecast_horizon_days == 15

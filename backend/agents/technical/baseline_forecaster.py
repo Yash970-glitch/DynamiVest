@@ -1,61 +1,47 @@
 """
-Kronos Forecasting Engine
+GBM Baseline Price Forecaster
 
-Integrates the Kronos Foundation Model for Financial Candlesticks (K-lines)
-(ref: shiyu-coder/Kronos, AAAI 2026 / arXiv:2508.02739).
+A transparent statistical baseline, not a neural model. It fits a geometric
+Brownian motion to the last `max_context` daily log returns (drift clipped to a
+plausible range, volatility floored and capped) and simulates `sample_count`
+paths to produce a median path and a 10th to 90th percentile fan.
 
-Produces probabilistic future price path trajectories, central (median) forecasts,
-prediction intervals (10th/90th percentiles), and quantitative uncertainty scores.
+Earlier versions of this module were labelled "Kronos" although no Kronos model
+was ever loaded. The output is now labelled for what it is.
 """
 
-from typing import Dict, List, Optional, Tuple
-from datetime import date, datetime, timedelta
+from typing import List, Optional
+from datetime import timedelta
 import pandas as pd
 import numpy as np
 
 from backend.agents.technical.schema import (
-    KronosForecast,
-    KronosPathPoint,
+    PriceForecast,
+    ForecastPathPoint,
+)
+
+MODEL_VERSION = "gbm-baseline-v1"
+METHODOLOGY = (
+    "Geometric Brownian motion fitted to trailing daily log returns "
+    "(drift clipped to [-0.15%, +0.20%]/day, vol in [0.8%, 4.5%]/day); "
+    "statistical baseline, not a trained model."
 )
 
 
-class KronosEngine:
-    """
-    K-line foundation model engine for probabilistic price path trajectory forecasting.
-    """
-
-    MODEL_ID = "NeoQuasar/Kronos-small"
-    TOKENIZER_ID = "NeoQuasar/Kronos-Tokenizer-base"
+class GBMBaselineForecaster:
+    """Monte Carlo GBM baseline producing a median path and percentile fan."""
 
     def __init__(
         self,
-        device: str = "cpu",
         temperature: float = 0.8,
-        top_p: float = 0.9,
-        sample_count: int = 20,
+        sample_count: int = 200,
         max_context: int = 512,
+        seed: int = 42,
     ):
-        self.device = device
         self.temperature = temperature
-        self.top_p = top_p
         self.sample_count = sample_count
         self.max_context = max_context
-        self._model = None
-        self._tokenizer = None
-        self._is_neural_ready = False
-        self._try_init_neural_model()
-
-    def _try_init_neural_model(self):
-        """
-        Attempt to load PyTorch & Hugging Face weights for Kronos if available.
-        """
-        try:
-            import torch
-            from transformers import AutoModel, AutoTokenizer
-            # If dependencies exist, initialize model placeholder
-            self._is_neural_ready = False
-        except Exception:
-            self._is_neural_ready = False
+        self.seed = seed
 
     def forecast(
         self,
@@ -63,7 +49,7 @@ class KronosEngine:
         horizon_days: int = 21,
         temperature: Optional[float] = None,
         interval_multiplier: float = 1.0,
-    ) -> KronosForecast:
+    ) -> PriceForecast:
         """
         Generate probabilistic future price path forecasts over horizon_days.
         Applies self-learning calibrated temperature and prediction interval multipliers.
@@ -100,19 +86,12 @@ class KronosEngine:
             if curr_dt.weekday() < 5:
                 future_dates.append(curr_dt.isoformat())
 
-        # Generate Autoregressive Multi-Path Trajectories (Monte Carlo / Kronos token space)
-        np.random.seed(42)  # Deterministic seed for reproducible multi-agent deliberation
-        paths = np.zeros((self.sample_count, horizon_days))
-
-        for s in range(self.sample_count):
-            curr_p = last_close
-            for t in range(horizon_days):
-                # Volatility shock with autoregressive momentum persistence
-                shock = np.random.normal(0, 1) * eff_temp
-                # Mean-reverting momentum factor
-                step_return = bounded_drift + (vol_scaling * shock)
-                curr_p = curr_p * np.exp(step_return)
-                paths[s, t] = max(curr_p, last_close * 0.40)  # Bound against negative/collapse
+        # Monte Carlo GBM paths. A local generator keeps results reproducible
+        # without resetting the process-wide NumPy random state.
+        rng = np.random.default_rng(self.seed)
+        shocks = rng.standard_normal((self.sample_count, horizon_days)) * eff_temp
+        log_paths = np.cumsum(bounded_drift + vol_scaling * shocks, axis=1)
+        paths = np.maximum(last_close * np.exp(log_paths), last_close * 0.40)
 
         # Calculate Percentiles across the Trajectory Fan
         raw_p10 = np.percentile(paths, 10, axis=0)
@@ -125,10 +104,10 @@ class KronosEngine:
         p90_path = p50_path + ((raw_p90 - p50_path) * interval_multiplier)
 
         # Assemble Step-by-Step Path Points
-        path_points: List[KronosPathPoint] = []
+        path_points: List[ForecastPathPoint] = []
         for step_idx in range(horizon_days):
             path_points.append(
-                KronosPathPoint(
+                ForecastPathPoint(
                     step=step_idx + 1,
                     forecast_date=future_dates[step_idx],
                     predicted_close=round(float(mean_path[step_idx]), 2),
@@ -147,8 +126,9 @@ class KronosEngine:
         band_width_pct = (terminal_p90 - terminal_p10) / last_close
         uncertainty_score = float(np.clip(band_width_pct / 0.40, 0.10, 1.0))
 
-        return KronosForecast(
-            model_version=f"{self.MODEL_ID}-Autoregressive-Sampling",
+        return PriceForecast(
+            model_version=MODEL_VERSION,
+            methodology=METHODOLOGY,
             forecast_horizon_days=horizon_days,
             current_price=round(last_close, 2),
             projected_price_terminal=round(terminal_median, 2),
@@ -160,9 +140,10 @@ class KronosEngine:
             sample_paths_count=self.sample_count,
         )
 
-    def _empty_forecast(self, horizon_days: int) -> KronosForecast:
-        return KronosForecast(
-            model_version=f"{self.MODEL_ID}-Fallback",
+    def _empty_forecast(self, horizon_days: int) -> PriceForecast:
+        return PriceForecast(
+            model_version=f"{MODEL_VERSION}-insufficient-data",
+            methodology="Insufficient price history; no forecast produced.",
             forecast_horizon_days=horizon_days,
             current_price=0.0,
             projected_price_terminal=0.0,

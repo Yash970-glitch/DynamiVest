@@ -234,13 +234,13 @@ class RiskEngine:
             # Invert: higher health score -> lower risk score
             fund_score = float(np.clip(100.0 - (solvency_score * 0.6 + overall_health * 0.4), 10.0, 95.0))
 
-        # 7. Technical Risk Score (derived from Trend breakdown, RSI extremity, and Kronos uncertainty)
+        # 7. Technical Risk Score (derived from Trend breakdown, RSI extremity, and forecast uncertainty)
         tech_score = 45.0
         if technical_evidence:
             tech_state = technical_evidence.get("technical_state", {})
             trend = tech_state.get("trend_state", "Consolidation")
-            kronos = technical_evidence.get("kronos_forecast", {})
-            uncertainty = kronos.get("uncertainty_score", 0.50)
+            fc = technical_evidence.get("price_forecast", {})
+            uncertainty = fc.get("uncertainty_score", 0.50)
 
             t_base = 30.0 if "Uptrend" in trend else 50.0 if "Consolidation" in trend else 80.0
             tech_score = float(np.clip(t_base + uncertainty * 20.0, 15.0, 95.0))

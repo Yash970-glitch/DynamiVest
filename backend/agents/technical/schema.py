@@ -6,7 +6,7 @@ Defines strict structured output types for all technical analysis components:
 - Technical State
 - Deterministic Indicator Evidence
 - Pattern / Relationship Model
-- Kronos Probabilistic Price Path Forecast
+- Probabilistic Price Path Forecast (statistical baseline)
 - Market Structure & Support / Resistance
 - Technical Synthesis & Conflict Analysis
 - Frontend Chartable Data Payload
@@ -113,7 +113,7 @@ class PatternRelationshipAnalysis:
 
 
 @dataclass
-class KronosPathPoint:
+class ForecastPathPoint:
     step: int
     forecast_date: str
     predicted_close: float
@@ -126,8 +126,8 @@ class KronosPathPoint:
 
 
 @dataclass
-class KronosForecast:
-    model_version: str = "Kronos-KLine-Autoregressive-v1"
+class PriceForecast:
+    model_version: str = "gbm-baseline-v1"
     forecast_horizon_days: int = 21
     current_price: float = 0.0
     projected_price_terminal: float = 0.0
@@ -135,12 +135,14 @@ class KronosForecast:
     lower_bound_terminal_10th: float = 0.0
     upper_bound_terminal_90th: float = 0.0
     uncertainty_score: float = 0.0  # Normalized dispersion score (0.0 to 1.0)
-    forecast_path: List[KronosPathPoint] = field(default_factory=list)
+    forecast_path: List[ForecastPathPoint] = field(default_factory=list)
     sample_paths_count: int = 20
+    methodology: str = ""
+    is_heuristic: bool = True  # True unless the model was validated out-of-sample
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
-        d["forecast_path"] = [p.to_dict() if isinstance(p, KronosPathPoint) else p for p in self.forecast_path]
+        d["forecast_path"] = [p.to_dict() if isinstance(p, ForecastPathPoint) else p for p in self.forecast_path]
         return d
 
 
@@ -183,7 +185,7 @@ class TechnicalSynthesis:
     key_technical_risks: List[str] = field(default_factory=list)
     uncertainty_assessment: str = ""
     overall_technical_bias: str = "Neutral / Mixed"  # Strongly Bullish, Moderately Bullish, Neutral / Mixed, Moderately Bearish, Strongly Bearish
-    evidence_consistency_score: float = 0.5  # 0.0 to 1.0 (how well indicators, pattern model, and Kronos agree)
+    evidence_consistency_score: float = 0.5  # 0.0 to 1.0 (how well indicators, pattern model, and price forecast agree)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -224,7 +226,7 @@ class TechnicalAnalysisReport:
     indicator_evidence: IndicatorEvidence
     market_structure: SupportResistanceAnalysis
     pattern_relationship: PatternRelationshipAnalysis
-    kronos_forecast: KronosForecast
+    price_forecast: PriceForecast
     synthesis: TechnicalSynthesis
     chart_data: ChartDataSeries
 
@@ -235,7 +237,7 @@ class TechnicalAnalysisReport:
             "indicator_evidence": self.indicator_evidence.to_dict(),
             "market_structure": self.market_structure.to_dict(),
             "pattern_relationship": self.pattern_relationship.to_dict(),
-            "kronos_forecast": self.kronos_forecast.to_dict(),
+            "price_forecast": self.price_forecast.to_dict(),
             "synthesis": self.synthesis.to_dict(),
             "chart_data": self.chart_data.to_dict(),
         }

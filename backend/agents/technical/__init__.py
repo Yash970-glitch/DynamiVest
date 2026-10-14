@@ -8,8 +8,8 @@ from backend.agents.technical.schema import (
     IndicatorEvidence,
     HistoricalPatternMatch,
     PatternRelationshipAnalysis,
-    KronosPathPoint,
-    KronosForecast,
+    ForecastPathPoint,
+    PriceForecast,
     PriceLevelZone,
     SupportResistanceAnalysis,
     TechnicalSynthesis,
@@ -19,7 +19,7 @@ from backend.agents.technical.schema import (
 from backend.agents.technical.deterministic import DeterministicTechnicalAnalyzer
 from backend.agents.technical.market_structure import MarketStructureAnalyzer
 from backend.agents.technical.pattern_model import PatternRelationshipModel
-from backend.agents.technical.kronos_engine import KronosEngine
+from backend.agents.technical.baseline_forecaster import GBMBaselineForecaster
 from backend.agents.technical.evaluator import ForecastEvaluator
 from backend.agents.technical.calibration import SelfLearningCalibrator
 from backend.agents.technical.backtest import TechnicalBacktestEngine
@@ -31,8 +31,8 @@ __all__ = [
     "IndicatorEvidence",
     "HistoricalPatternMatch",
     "PatternRelationshipAnalysis",
-    "KronosPathPoint",
-    "KronosForecast",
+    "ForecastPathPoint",
+    "PriceForecast",
     "PriceLevelZone",
     "SupportResistanceAnalysis",
     "TechnicalSynthesis",
@@ -41,7 +41,7 @@ __all__ = [
     "DeterministicTechnicalAnalyzer",
     "MarketStructureAnalyzer",
     "PatternRelationshipModel",
-    "KronosEngine",
+    "GBMBaselineForecaster",
     "ForecastEvaluator",
     "SelfLearningCalibrator",
     "TechnicalBacktestEngine",

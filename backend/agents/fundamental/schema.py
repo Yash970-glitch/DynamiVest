@@ -238,6 +238,7 @@ class FundamentalPillarsScorecard:
     overall_fundamental_score: float  # 0-100 Weighted Average
     health_grade: str  # A+, A, B+, B, C, D
     grade_narrative: str
+    missing_inputs: List[str] = field(default_factory=list)  # Inputs scored neutral because absent
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)

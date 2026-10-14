@@ -2,9 +2,10 @@
 Portfolio Management API Endpoints
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from backend.orchestrator.service import OrchestrationService
+from backend.api.deps import get_orchestrator
 from backend.api.schemas import (
     PortfolioConstructRequest,
     PortfolioEvaluateRequest,
@@ -16,13 +17,12 @@ router = APIRouter(prefix="/portfolio", tags=["Portfolio Management"])
 
 
 @router.post("/construct", response_model=APIResponseEnvelope, summary="Construct Optimal Portfolio")
-def construct_portfolio(request: PortfolioConstructRequest):
+def construct_portfolio(request: PortfolioConstructRequest, orchestrator: OrchestrationService = Depends(get_orchestrator)):
     """
     Constructs an optimal portfolio from client capital and candidate universe.
     - User-specified capital with exact rupee allocations.
     - SLSQP optimizer under strict diversification and cash buffer constraints.
     """
-    orchestrator = OrchestrationService()
     constraints_dict = {
         "min_weight": request.min_weight,
         "max_weight": request.max_weight,
@@ -59,12 +59,11 @@ def construct_portfolio(request: PortfolioConstructRequest):
 
 
 @router.post("/evaluate", response_model=APIResponseEnvelope, summary="Evaluate Existing Portfolio")
-def evaluate_portfolio(request: PortfolioEvaluateRequest):
+def evaluate_portfolio(request: PortfolioEvaluateRequest, orchestrator: OrchestrationService = Depends(get_orchestrator)):
     """
     Evaluates historical performance, risk attribution (PCR), and tail risk (VaR/CVaR)
     for a custom portfolio of holdings.
     """
-    orchestrator = OrchestrationService()
     result = orchestrator.evaluate_portfolio(
         holdings=request.holdings,
         total_capital=request.total_capital,
@@ -93,14 +92,13 @@ def evaluate_portfolio(request: PortfolioEvaluateRequest):
 
 
 @router.post("/rebalance", response_model=APIResponseEnvelope, summary="Risk-Driven Portfolio Rebalance")
-def rebalance_portfolio(request: PortfolioRebalanceRequest):
+def rebalance_portfolio(request: PortfolioRebalanceRequest, orchestrator: OrchestrationService = Depends(get_orchestrator)):
     """
     Executes risk-driven portfolio rebalancing:
     - Detects risk changes across holdings.
     - Applies fiduciary rules: Maintains healthy assets, de-risks critical assets into cash.
     - Generates reconciled trade orders with exact rupee accounting (zero residual discrepancy).
     """
-    orchestrator = OrchestrationService()
     constraints_dict = {
         "min_weight": request.min_weight,
         "max_weight": request.max_weight,

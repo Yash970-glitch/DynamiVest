@@ -1,7 +1,7 @@
 """
 Technical Analysis Agent Walk-Forward Backtesting Engine
 
-Simulates historical performance of the Technical Analysis Agent & Kronos forecasting:
+Simulates historical performance of the Technical Analysis Agent & baseline price forecasting:
 - Strict zero-lookahead walk-forward simulation
 - Step-by-step historical forecast evaluation (21-day rolling windows)
 - Evaluates directional hit rate, trajectory error (MAE, RMSE, MAPE), and interval coverage
@@ -14,6 +14,7 @@ import pandas as pd
 import numpy as np
 
 from backend.database.connection import get_connection
+from backend.agents.common.symbol_resolver import resolve_company
 from backend.agents.technical.agent import TechnicalAnalysisAgent
 from backend.agents.technical.deterministic import DeterministicTechnicalAnalyzer
 from backend.agents.technical.market_structure import MarketStructureAnalyzer
@@ -49,28 +50,17 @@ class TechnicalBacktestEngine:
         cursor = self.connection.cursor()
         try:
             # 1. Resolve Company
-            cursor.execute(
-                """
-                SELECT company_id, symbol, company_name
-                FROM companies
-                WHERE UPPER(symbol) = %s
-                   OR symbol ILIKE %s
-                   OR company_name ILIKE %s
-                LIMIT 1;
-                """,
-                (clean_sym, f"%{clean_sym}%", f"%{clean_sym}%"),
-            )
-            company_row = cursor.fetchone()
-            if not company_row:
+            resolved = resolve_company(self.connection, clean_sym)
+            if resolved is None:
                 raise ValueError(f"Company '{symbol}' not found in database.")
 
-            company_id, resolved_symbol, company_name = company_row
+            company_id, resolved_symbol, company_name = resolved.company_id, resolved.symbol, resolved.company_name
 
             # 2. Fetch Full Historical Data
             cursor.execute(
                 """
                 SELECT candle_datetime, open_price, high_price, low_price, close_price, volume
-                FROM price_history
+                FROM price_history_clean
                 WHERE company_id = %s AND timeframe = '1d'
                 ORDER BY candle_datetime ASC;
                 """,
@@ -121,17 +111,17 @@ class TechnicalBacktestEngine:
             tech_state, ind_evidence = DeterministicTechnicalAnalyzer.analyze(hist_features, hist_prices)
             structure = MarketStructureAnalyzer.analyze(hist_prices, lookback_candles=126)
             pattern_res = PatternRelationshipModel.analyze(hist_features, hist_prices, sequence_len=10, top_k=15)
-            kronos_res = self.agent.kronos_engine.forecast(hist_prices, horizon_days=horizon_days)
+            forecast_res = self.agent.forecaster.forecast(hist_prices, horizon_days=horizon_days)
 
             synthesis = self.agent._synthesize_evidence(
                 tech_state=tech_state,
                 ind_evidence=ind_evidence,
                 structure=structure,
                 pattern_res=pattern_res,
-                kronos_res=kronos_res,
+                forecast_res=forecast_res,
             )
 
-            chart_data = self.agent._build_chart_data(hist_prices, hist_features, structure, kronos_res)
+            chart_data = self.agent._build_chart_data(hist_prices, hist_features, structure, forecast_res)
 
             last_close = float(hist_prices["close_price"].iloc[-1])
             start_date = pd.to_datetime(hist_prices["candle_datetime"].iloc[0]).date()
@@ -154,7 +144,7 @@ class TechnicalBacktestEngine:
                 indicator_evidence=ind_evidence,
                 market_structure=structure,
                 pattern_relationship=pattern_res,
-                kronos_forecast=kronos_res,
+                price_forecast=forecast_res,
                 synthesis=synthesis,
                 chart_data=chart_data,
             )

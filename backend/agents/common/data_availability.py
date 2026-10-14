@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta
 from typing import Dict, Any, Optional
 
 from backend.database.connection import get_connection
+from backend.agents.common.symbol_resolver import resolve_company
 from backend.agents.common.freshness_policy import FreshnessPolicy, DEFAULT_FRESHNESS_POLICIES
 
 
@@ -92,17 +93,8 @@ class DataAvailabilityService:
             # 2. Resolve company_id if entity_type is COMPANY (and dataset is company-specific)
             company_id = None
             if entity_type.upper() == "COMPANY" and norm_dataset not in ("risk_free_rates", "market_index_features"):
-                cursor.execute(
-                    """
-                    SELECT company_id FROM companies 
-                    WHERE UPPER(symbol) = %s 
-                       OR symbol ILIKE %s
-                       OR company_name ILIKE %s
-                    LIMIT 1;
-                    """,
-                    (norm_entity, f"%{norm_entity}%", f"%{norm_entity}%"),
-                )
-                c_row = cursor.fetchone()
+                resolved = resolve_company(self.connection, norm_entity)
+                c_row = (resolved.company_id,) if resolved else None
                 if not c_row:
                     return AvailabilityReport(
                         dataset=norm_dataset,

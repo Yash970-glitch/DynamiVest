@@ -2,7 +2,7 @@
 Technical Analysis Agent - Master Orchestrator
 
 Coordinates technical data extraction, deterministic indicator analysis, market structure,
-pattern relationship modeling, Kronos probabilistic price path forecasting, and evidence synthesis.
+pattern relationship modeling, baseline probabilistic price path forecasting, and evidence synthesis.
 
 Strict Guardrail:
 Does NOT make final Buy/Sell/Hold or portfolio allocation decisions.
@@ -25,9 +25,11 @@ import logging
 from backend.agents.technical.deterministic import DeterministicTechnicalAnalyzer
 from backend.agents.technical.market_structure import MarketStructureAnalyzer
 from backend.agents.technical.pattern_model import PatternRelationshipModel
-from backend.agents.technical.kronos_engine import KronosEngine
+from backend.agents.technical.baseline_forecaster import GBMBaselineForecaster
 from backend.agents.technical.calibration import SelfLearningCalibrator
 from backend.agents.common.evidence_store import AgentEvidenceStore
+from backend.agents.common.point_in_time import effective_as_of
+from backend.agents.common.symbol_resolver import resolve_company
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +47,7 @@ class TechnicalAnalysisAgent:
     def __init__(self, connection=None):
         self._external_conn = connection is not None
         self.connection = connection or get_connection()
-        self.kronos_engine = KronosEngine()
+        self.forecaster = GBMBaselineForecaster()
         self.calibrator = SelfLearningCalibrator(connection=self.connection)
         self.evidence_store = AgentEvidenceStore(connection=self.connection)
 
@@ -54,52 +56,30 @@ class TechnicalAnalysisAgent:
         symbol: str,
         timeframe: str = "1d",
         forecast_horizon_days: int = 21,
+        as_of_date: Optional[date] = None,
     ) -> Optional[TechnicalAnalysisReport]:
         """
-        Run end-to-end technical analysis for a given company symbol.
+        Run end-to-end technical analysis for a given company symbol, using only
+        candles and features dated on or before `as_of_date` (today when omitted).
         """
-        clean_sym = symbol.strip().upper()
-        norm_query = "".join(c for c in clean_sym.lower() if c.isalnum())
+        pit_date = effective_as_of(as_of_date)
+        resolved = resolve_company(self.connection, symbol)
+        if resolved is None:
+            return None
+        company_id, resolved_symbol, company_name = resolved.company_id, resolved.symbol, resolved.company_name
 
         cursor = self.connection.cursor()
         try:
-            # 1. Resolve Company
-            cursor.execute(
-                """
-                SELECT company_id, symbol, company_name
-                FROM companies
-                WHERE UPPER(symbol) = %s
-                   OR symbol ILIKE %s
-                   OR company_name ILIKE %s
-                   OR LOWER(REPLACE(REPLACE(company_name, ' ', ''), '-', '')) ILIKE %s
-                   OR LOWER(REPLACE(REPLACE(symbol, ' ', ''), '-', '')) ILIKE %s
-                ORDER BY 
-                    CASE 
-                        WHEN UPPER(symbol) = %s THEN 0
-                        WHEN LOWER(REPLACE(symbol, ' ', '')) = %s THEN 1
-                        WHEN LOWER(REPLACE(company_name, ' ', '')) ILIKE %s THEN 2
-                        ELSE 3
-                    END, 
-                    company_id ASC
-                LIMIT 1;
-                """,
-                (clean_sym, f"%{clean_sym}%", f"%{clean_sym}%", f"%{norm_query}%", f"%{norm_query}%", clean_sym, norm_query, f"%{norm_query}%"),
-            )
-            company_row = cursor.fetchone()
-            if not company_row:
-                return None
-
-            company_id, resolved_symbol, company_name = company_row
-
             # 2. Fetch Price History
             cursor.execute(
                 """
                 SELECT candle_datetime, open_price, high_price, low_price, close_price, volume
-                FROM price_history
+                FROM price_history_clean
                 WHERE company_id = %s AND timeframe = %s
+                  AND (candle_datetime AT TIME ZONE 'Asia/Kolkata')::date <= %s
                 ORDER BY candle_datetime ASC;
                 """,
-                (company_id, timeframe),
+                (company_id, timeframe, pit_date),
             )
             price_rows = cursor.fetchall()
             if not price_rows:
@@ -116,9 +96,10 @@ class TechnicalAnalysisAgent:
                 SELECT *
                 FROM technical_features
                 WHERE company_id = %s AND timeframe = %s
+                  AND (feature_datetime AT TIME ZONE 'Asia/Kolkata')::date <= %s
                 ORDER BY feature_datetime ASC;
                 """,
-                (company_id, timeframe),
+                (company_id, timeframe, pit_date),
             )
             feat_cols = [desc[0] for desc in cursor.description]
             feat_rows = cursor.fetchall()
@@ -145,9 +126,9 @@ class TechnicalAnalysisAgent:
         # C. Pattern Relationship Model
         pattern_res = PatternRelationshipModel.analyze(df_features, df_prices, sequence_len=10, top_k=15)
 
-        # D. Kronos Probabilistic Price Path Forecast with Self-Learning Calibration
-        calibrated_params = self.calibrator.get_calibrated_parameters(symbol=resolved_symbol)
-        kronos_res = self.kronos_engine.forecast(
+        # D. Baseline Probabilistic Price Path Forecast with calibration
+        calibrated_params = self.calibrator.get_calibrated_parameters(symbol=resolved_symbol, as_of_date=pit_date)
+        forecast_res = self.forecaster.forecast(
             df_prices,
             horizon_days=forecast_horizon_days,
             temperature=calibrated_params.get("temperature"),
@@ -160,11 +141,11 @@ class TechnicalAnalysisAgent:
             ind_evidence=ind_evidence,
             structure=structure,
             pattern_res=pattern_res,
-            kronos_res=kronos_res,
+            forecast_res=forecast_res,
         )
 
         # 6. Build Machine-Readable Chart Data Payload (Last 120 candles)
-        chart_data = self._build_chart_data(df_prices, df_features, structure, kronos_res)
+        chart_data = self._build_chart_data(df_prices, df_features, structure, forecast_res)
 
         # 7. Security Info
         last_close = float(df_prices["close_price"].iloc[-1])
@@ -188,7 +169,7 @@ class TechnicalAnalysisAgent:
             indicator_evidence=ind_evidence,
             market_structure=structure,
             pattern_relationship=pattern_res,
-            kronos_forecast=kronos_res,
+            price_forecast=forecast_res,
             synthesis=synthesis,
             chart_data=chart_data,
         )
@@ -205,14 +186,20 @@ class TechnicalAnalysisAgent:
                 company_id=company_id,
                 entity_type="COMPANY",
                 agent_version="1.0",
-                confidence_score=0.85,
+                # Derived, not fixed: forecast dispersion scaled by how well the
+                # indicator, pattern and forecast layers agree.
+                confidence_score=round(float(np.clip(
+                    (1.0 - forecast_res.uncertainty_score) * (0.5 + 0.5 * synthesis.evidence_consistency_score),
+                    0.05, 0.95,
+                )), 4),
                 input_lineage={
                     "price_data_latest": str(end_date),
                     "candle_count": len(df_prices),
                     "features_latest": str(last_feat_date) if last_feat_date else None,
                     "forecast_horizon_days": forecast_horizon_days,
-                    "model": "kronos-v1",
+                    "model": forecast_res.model_version,
                 },
+                pit_as_of=as_of_date,
             )
         except Exception as ex:
             logger.warning("Failed to persist technical analysis to evidence store: %s", ex)
@@ -225,7 +212,7 @@ class TechnicalAnalysisAgent:
         ind_evidence,
         structure,
         pattern_res,
-        kronos_res,
+        forecast_res,
     ) -> TechnicalSynthesis:
         """
         Synthesize agreement, identify conflicts, evaluate risks, and assess uncertainty.
@@ -259,21 +246,21 @@ class TechnicalAnalysisAgent:
         elif "Expanding Bearish" in ind_evidence.macd_regime:
             supporting.append("MACD histogram is negative and widening, confirming downward pressure.")
 
-        # 4. Pattern Model vs Kronos Agreement
+        # 4. Pattern Model vs Forecast Agreement
         pattern_bullish = pattern_res.probability_upward_20d >= 0.55
-        kronos_bullish = kronos_res.expected_forward_return_pct > 0.0
+        forecast_bullish = forecast_res.expected_forward_return_pct > 0.0
 
-        if pattern_bullish and kronos_bullish:
+        if pattern_bullish and forecast_bullish:
             supporting.append(
-                f"Pattern Model ({pattern_res.probability_upward_20d*100:.0f}% upward prob) agrees with Kronos forecast (+{kronos_res.expected_forward_return_pct:.2f}% median trajectory)."
+                f"Pattern Model ({pattern_res.probability_upward_20d*100:.0f}% upward prob) agrees with the baseline forecast (+{forecast_res.expected_forward_return_pct:.2f}% median trajectory)."
             )
-        elif not pattern_bullish and not kronos_bullish:
+        elif not pattern_bullish and not forecast_bullish:
             supporting.append(
-                f"Pattern Model ({pattern_res.probability_downward_20d*100:.0f}% downward prob) aligns with Kronos downside projection ({kronos_res.expected_forward_return_pct:.2f}%)."
+                f"Pattern Model ({pattern_res.probability_downward_20d*100:.0f}% downward prob) aligns with the baseline forecast's downside ({forecast_res.expected_forward_return_pct:.2f}%)."
             )
         else:
             conflicts.append(
-                f"Divergence between Pattern Model (P(Up)={pattern_res.probability_upward_20d*100:.0f}%) and Kronos Forecast ({kronos_res.expected_forward_return_pct:+.2f}% expected return)."
+                f"Divergence between Pattern Model (P(Up)={pattern_res.probability_upward_20d*100:.0f}%) and the baseline forecast ({forecast_res.expected_forward_return_pct:+.2f}% expected return)."
             )
 
         # 5. Support / Resistance Proximity
@@ -296,7 +283,7 @@ class TechnicalAnalysisAgent:
             bullish_score += 1
         if pattern_res.probability_upward_20d >= 0.55:
             bullish_score += 1
-        if kronos_res.expected_forward_return_pct > 0:
+        if forecast_res.expected_forward_return_pct > 0:
             bullish_score += 1
 
         if bullish_score >= 4:
@@ -316,12 +303,12 @@ class TechnicalAnalysisAgent:
 
         headline = f"{tech_state.trend_state} with {tech_state.momentum_regime} momentum and {overall_bias.lower()} technical bias."
         expected_behavior = (
-            f"Kronos projects a {kronos_res.expected_forward_return_pct:+.2f}% median move over the next {kronos_res.forecast_horizon_days} trading days, "
-            f"with an uncertainty envelope between ₹{kronos_res.lower_bound_terminal_10th:.2f} (10th percentile) and ₹{kronos_res.upper_bound_terminal_90th:.2f} (90th percentile)."
+            f"The statistical baseline (GBM) projects a {forecast_res.expected_forward_return_pct:+.2f}% median move over the next {forecast_res.forecast_horizon_days} trading days, "
+            f"with an uncertainty envelope between ₹{forecast_res.lower_bound_terminal_10th:.2f} (10th percentile) and ₹{forecast_res.upper_bound_terminal_90th:.2f} (90th percentile)."
         )
         uncertainty_desc = (
-            f"Forecast dispersion score: {kronos_res.uncertainty_score:.2f}/1.00. "
-            f"{'High confidence with tight projection band.' if kronos_res.uncertainty_score < 0.35 else 'Moderate uncertainty due to market volatility.' if kronos_res.uncertainty_score < 0.65 else 'Substantial uncertainty with wide confidence intervals.'}"
+            f"Forecast dispersion score: {forecast_res.uncertainty_score:.2f}/1.00. "
+            f"{'High confidence with tight projection band.' if forecast_res.uncertainty_score < 0.35 else 'Moderate uncertainty due to market volatility.' if forecast_res.uncertainty_score < 0.65 else 'Substantial uncertainty with wide confidence intervals.'}"
         )
 
         return TechnicalSynthesis(
@@ -340,7 +327,7 @@ class TechnicalAnalysisAgent:
         df_prices: pd.DataFrame,
         df_features: pd.DataFrame,
         structure,
-        kronos_res,
+        forecast_res,
         window: int = 120,
     ) -> ChartDataSeries:
         """
@@ -365,10 +352,10 @@ class TechnicalAnalysisAgent:
         ema200_vals = [round(float(v), 2) if not np.isnan(v) else None for v in ema200_s.values]
 
         # Forecast Series
-        f_dates = [p.forecast_date for p in kronos_res.forecast_path]
-        f_path = [p.predicted_close for p in kronos_res.forecast_path]
-        f_lower = [p.lower_bound_10th for p in kronos_res.forecast_path]
-        f_upper = [p.upper_bound_90th for p in kronos_res.forecast_path]
+        f_dates = [p.forecast_date for p in forecast_res.forecast_path]
+        f_path = [p.predicted_close for p in forecast_res.forecast_path]
+        f_lower = [p.lower_bound_10th for p in forecast_res.forecast_path]
+        f_upper = [p.upper_bound_90th for p in forecast_res.forecast_path]
 
         # Support & Resistance Lines
         support_lines = [z.price_high for z in structure.support_zones[:3]]

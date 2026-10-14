@@ -11,7 +11,9 @@ from typing import Dict, Any, Optional, Tuple, List
 import pandas as pd
 import numpy as np
 
+from datetime import date
 from backend.database.connection import get_connection
+from backend.agents.common.point_in_time import effective_as_of, financials_available_sql
 from backend.agents.fundamental.schema import (
     PeerMetricComparison,
     PeerBenchmarkAnalysis,
@@ -50,10 +52,13 @@ class PeerBenchmarkEngine:
         company_id: int,
         industry_id: Optional[int],
         industry_name: str,
+        as_of_date: Optional[date] = None,
     ) -> PeerBenchmarkAnalysis:
         """
         Benchmark the company against its industry peers using latest annual records.
         """
+        pit_date = effective_as_of(as_of_date)
+        avail = financials_available_sql("period_end_date")
         cursor = self.connection.cursor()
         try:
             # If industry_id is null, fallback to sector peers or all companies
@@ -70,11 +75,11 @@ class PeerBenchmarkEngine:
                       AND (ff.company_id, ff.period_end_date) IN (
                           SELECT company_id, MAX(period_end_date)
                           FROM fundamental_features
-                          WHERE period_type = 'annual'
+                          WHERE period_type = 'annual' AND {avail}
                           GROUP BY company_id
                       );
-                """
-                cursor.execute(query, (industry_id,))
+                """.format(avail=avail)
+                cursor.execute(query, (industry_id, pit_date))
             else:
                 query = """
                     SELECT 
@@ -87,12 +92,12 @@ class PeerBenchmarkEngine:
                       AND (ff.company_id, ff.period_end_date) IN (
                           SELECT company_id, MAX(period_end_date)
                           FROM fundamental_features
-                          WHERE period_type = 'annual'
+                          WHERE period_type = 'annual' AND {avail}
                           GROUP BY company_id
                       )
                     LIMIT 50;
-                """
-                cursor.execute(query)
+                """.format(avail=avail)
+                cursor.execute(query, (pit_date,))
 
             cols = [desc[0] for desc in cursor.description]
             rows = cursor.fetchall()
@@ -117,6 +122,7 @@ class PeerBenchmarkEngine:
         df_peers: pd.DataFrame,
         target_company_id: int,
         industry_name: str,
+        as_of_date: Optional[date] = None,
     ) -> PeerBenchmarkAnalysis:
         """
         Calculate percentile ranks and summaries from a peer DataFrame.

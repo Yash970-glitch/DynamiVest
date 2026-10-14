@@ -142,13 +142,14 @@ class MarketSentimentAgent:
                 data_as_of=latest_date,
                 entity_type="MARKET",
                 agent_version="1.0",
-                confidence_score=0.90,
+                confidence_score=regime_state.regime_confidence,
                 input_lineage={
                     "analysis_date": str(latest_date),
                     "regime_name": regime_state.regime_name,
                     "trend_score": regime_state.trend_score,
                     "system_connectedness_pct": sys_connectedness,
                 },
+                pit_as_of=as_of_date,
             )
         except Exception as ex:
             logger.warning("Failed to persist market intelligence to evidence store: %s", ex)

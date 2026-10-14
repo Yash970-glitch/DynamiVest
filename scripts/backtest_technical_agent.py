@@ -1,7 +1,7 @@
 """
 Technical Analysis Agent Walk-Forward Backtesting & Self-Learning CLI
 
-Runs an empirical backtest of the Technical Analysis Agent and Kronos forecasting
+Runs an empirical backtest of the Technical Analysis Agent and baseline forecasting
 across historical market data with strict zero lookahead:
 - Computes directional hit rate, MAE, RMSE, MAPE
 - Evaluates prediction interval coverage
@@ -48,7 +48,7 @@ def run_backtest_cli(symbol: str = "TCS", horizon: int = 21, step: int = 10):
         print("-" * 85)
 
         # 1. Forecasting Accuracy Metrics
-        print("\n1. KRONOS & PATTERN FORECASTING ACCURACY")
+        print("\n1. BASELINE FORECAST & PATTERN ACCURACY")
         print("-" * 85)
         print(f"Directional Hit Rate    : {m['directional_hit_rate_pct']:.2f}%  (P(Up) / P(Down) correctness)")
         print(f"10th-90th Band Coverage : {m['prediction_interval_coverage_pct']:.2f}%  (Target: ~80.0%)")

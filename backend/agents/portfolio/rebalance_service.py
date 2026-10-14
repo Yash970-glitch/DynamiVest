@@ -158,7 +158,10 @@ class PortfolioRebalanceService:
                     if rep.superior_alternatives:
                         peer_alternatives[sym] = [alt.to_dict() for alt in rep.superior_alternatives]
                 else:
-                    warnings.append(f"Risk & Reward assessment incomplete for {sym}. Utilizing neutral defaults.")
+                    warnings.append(
+                        f"Risk & Reward assessment incomplete for {sym}. Assuming a market-neutral 12% "
+                        "expected return and 22% volatility (placeholder, not an estimate)."
+                    )
                     exp_returns[sym] = 12.0
                     volatilities[sym] = 22.0
 
@@ -167,7 +170,7 @@ class PortfolioRebalanceService:
             cursor.execute(
                 """
                 SELECT company_id, candle_datetime, close_price
-                FROM price_history
+                FROM price_history_clean
                 WHERE company_id = ANY(%s) AND timeframe = '1d'
                 ORDER BY candle_datetime ASC;
                 """,

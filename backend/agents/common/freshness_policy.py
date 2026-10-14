@@ -27,7 +27,7 @@ DEFAULT_FRESHNESS_POLICIES: Dict[str, FreshnessRule] = {
     "technical_features": FreshnessRule(
         dataset="technical_features",
         max_staleness_calendar_days=4,
-        description="Technical indicators and Kronos price feature embeddings",
+        description="Technical indicators and baseline price forecast",
     ),
     "financial_statements": FreshnessRule(
         dataset="financial_statements",

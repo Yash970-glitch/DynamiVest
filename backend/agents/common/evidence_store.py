@@ -56,6 +56,7 @@ class AgentEvidenceStore:
         confidence_score: Optional[float] = None,
         input_lineage: Optional[Dict[str, Any]] = None,
         status: str = "COMPLETED",
+        pit_as_of: Optional[date] = None,
     ) -> int:
         """
         Appends an immutable analysis snapshot to agent_analyses.
@@ -67,8 +68,9 @@ class AgentEvidenceStore:
         norm_agent_type = agent_type.strip().upper()
         norm_entity_type = entity_type.strip().upper()
 
-        if input_lineage is None:
-            input_lineage = {}
+        input_lineage = dict(input_lineage or {})
+        if pit_as_of is not None:
+            input_lineage["pit_as_of"] = pit_as_of.isoformat()
 
         # Resolve company_id if entity_type is COMPANY and company_id not passed
         cursor = self.connection.cursor()
@@ -139,10 +141,15 @@ class AgentEvidenceStore:
         agent_type: str,
         entity_type: str = "COMPANY",
         max_age_days: Optional[int] = None,
+        as_of_date: Optional[date] = None,
     ) -> Optional[Dict[str, Any]]:
         """
         Retrieves the latest valid analysis for an entity from latest_agent_analyses view.
         Optionally filters out snapshots older than max_age_days.
+
+        When as_of_date is given, only snapshots produced by a point-in-time run for
+        exactly that date (input_lineage.pit_as_of) are eligible, so a historical
+        analysis can never reuse evidence computed with later data.
         """
         self._ensure_connection()
         norm_entity_id = entity_id.strip().upper()
@@ -151,8 +158,7 @@ class AgentEvidenceStore:
 
         cursor = self.connection.cursor()
         try:
-            cursor.execute(
-                """
+            query = """
                 SELECT 
                     analysis_id,
                     entity_type,
@@ -170,9 +176,25 @@ class AgentEvidenceStore:
                 WHERE entity_type = %s 
                   AND entity_id = %s 
                   AND agent_type = %s;
-                """,
-                (norm_entity_type, norm_entity_id, norm_agent_type),
-            )
+                """
+            params: tuple = (norm_entity_type, norm_entity_id, norm_agent_type)
+            if as_of_date is not None:
+                query = """
+                SELECT
+                    analysis_id, entity_type, entity_id, company_id, agent_type, agent_version,
+                    analysis_timestamp, data_as_of, confidence_score, structured_output,
+                    input_lineage, created_at
+                FROM agent_analyses
+                WHERE entity_type = %s
+                  AND entity_id = %s
+                  AND agent_type = %s
+                  AND status = 'COMPLETED'
+                  AND input_lineage->>'pit_as_of' = %s
+                ORDER BY analysis_timestamp DESC
+                LIMIT 1;
+                """
+                params = params + (as_of_date.isoformat(),)
+            cursor.execute(query, params)
             row = cursor.fetchone()
             if not row:
                 return None
@@ -193,7 +215,7 @@ class AgentEvidenceStore:
             ) = row
 
             # Check max_age_days if specified
-            if max_age_days is not None:
+            if max_age_days is not None and as_of_date is None:
                 age_days = (datetime.now(ts.tzinfo) - ts).days
                 if age_days > max_age_days:
                     logger.debug(
@@ -228,6 +250,7 @@ class AgentEvidenceStore:
         agents: Optional[List[str]] = None,
         entity_type: str = "COMPANY",
         max_age_days: Optional[int] = None,
+        as_of_date: Optional[date] = None,
     ) -> Dict[str, Optional[Dict[str, Any]]]:
         """
         Retrieves a multi-agent evidence bundle for downstream synthesis (Risk & Reward).
@@ -239,13 +262,18 @@ class AgentEvidenceStore:
 
         bundle: Dict[str, Optional[Dict[str, Any]]] = {}
         for ag in agents:
-            # Special case for MARKET_INTELLIGENCE: entity_type can be MARKET
-            lookup_entity_type = "MARKET" if ag == "MARKET_INTELLIGENCE" and entity_id in ("MARKET", "NIFTY50", "NIFTY") else entity_type
+            # Market intelligence is market-wide: the market agent always saves it
+            # under MARKET/MARKET, so a company bundle must look it up there.
+            if ag == "MARKET_INTELLIGENCE":
+                lookup_entity_type, lookup_entity_id = "MARKET", "MARKET"
+            else:
+                lookup_entity_type, lookup_entity_id = entity_type, entity_id
             bundle[ag] = self.get_latest_analysis(
-                entity_id=entity_id,
+                entity_id=lookup_entity_id,
                 agent_type=ag,
                 entity_type=lookup_entity_type,
                 max_age_days=max_age_days,
+                as_of_date=as_of_date,
             )
 
         return bundle

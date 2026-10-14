@@ -107,11 +107,13 @@ class ExpectedReturnHorizon:
     horizon_label: str             # 'SHORT_TERM' (20D), 'MEDIUM_TERM' (60D), 'LONG_TERM' (12M)
     horizon_days: int              # 20, 60, 252
     expected_return_pct: float     # Annualized or nominal expected return (%)
-    primary_anchor: str            # 'Kronos Neural Forecast', 'Sector Rotation', 'Fundamental ROE/ROCE'
+    primary_anchor: str            # 'Statistical Baseline Forecast', 'Sector Rotation', 'Fundamental ROE/ROCE'
     confidence: float              # 0.0 to 1.0
     uncertainty_range_lower: float
     uncertainty_range_upper: float
     contributions: Optional[ExpectedReturnContribution] = None
+    methodology: str = ""
+    is_heuristic: bool = True      # Not validated out-of-sample; treat as indicative
 
     def to_dict(self) -> Dict[str, Any]:
         res = asdict(self)

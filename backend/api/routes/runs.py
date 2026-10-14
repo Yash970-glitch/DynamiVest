@@ -2,17 +2,17 @@
 Orchestration Runs and Audit API Endpoints
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from backend.orchestrator.service import OrchestrationService
+from backend.api.deps import get_orchestrator
 from backend.api.schemas import APIResponseEnvelope
 
 router = APIRouter(prefix="/runs", tags=["Workflow Execution Runs"])
 
 
 @router.get("/{run_id}", response_model=APIResponseEnvelope, summary="Get Workflow Run Status & Results")
-def get_run_status(run_id: str):
+def get_run_status(run_id: str, orchestrator: OrchestrationService = Depends(get_orchestrator)):
     """Retrieves an orchestration workflow run by UUID, including its lineage, timings, and results."""
-    orchestrator = OrchestrationService()
     result = orchestrator.get_run(run_id=run_id)
 
     if not result:

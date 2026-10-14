@@ -65,7 +65,7 @@ Analyzes historical price action, market structure, trend momentum, and multi-ti
 ### Internal Engines
 * **Deterministic Analyzer**: Calculates RSI, MACD, Moving Average ribbons (20, 50, 200 EMA/SMA), Bollinger Bands, and Average True Range (ATR).
 * **Market Structure Engine**: Identifies swing highs, swing lows, key support and resistance zones, and break-of-structure events.
-* **Kronos Forecasting Engine**: Machine-learning pattern engine evaluating multi-candle setups.
+* **Baseline Price Forecaster**: GBM statistical baseline producing a median path and 10th to 90th percentile fan. Labelled as heuristic.
 * **Forecast Evaluator & Calibrator**: Continuously checks previous technical forecasts against actual subsequent price outcomes to prevent overconfidence.
 
 ### Outputs

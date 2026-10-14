@@ -2,8 +2,11 @@
 DynamiVest REST API Server - Main Application Entry Point
 """
 
-from fastapi import FastAPI
+import os
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from backend.api.routes.health import router as health_router
 from backend.api.routes.analysis import router as analysis_router
@@ -21,14 +24,34 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
-# Enable Cross-Origin Resource Sharing (CORS) for frontend clients
+# CORS: the API is meant to run locally, so only local front-ends may call it.
+# Extra origins can be added with DYNAMIVEST_CORS_ORIGINS (comma separated).
+_default_origins = [
+    "http://localhost:8000", "http://127.0.0.1:8000",
+    "http://localhost:5173", "http://127.0.0.1:5173",
+    "http://localhost:3000", "http://127.0.0.1:3000",
+]
+_extra_origins = [o.strip() for o in os.getenv("DYNAMIVEST_CORS_ORIGINS", "").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_default_origins + _extra_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "X-API-Key"],
 )
+
+# Optional shared-secret auth. When DYNAMIVEST_API_KEY is set, every /api/v1
+# request except the health check must send it in the X-API-Key header.
+_API_KEY = os.getenv("DYNAMIVEST_API_KEY")
+
+
+@app.middleware("http")
+async def _api_key_guard(request: Request, call_next):
+    path = request.url.path
+    if _API_KEY and path.startswith("/api/v1") and not path.startswith("/api/v1/health"):
+        if request.headers.get("X-API-Key") != _API_KEY:
+            return JSONResponse(status_code=401, content={"detail": "Missing or invalid X-API-Key"})
+    return await call_next(request)
 
 # Mount API v1 Routers
 app.include_router(health_router, prefix="/api/v1")

@@ -51,7 +51,7 @@ DynamiVest is an institutional-grade, AI-driven portfolio management system desi
 *Status: Completed*
 
 * **Fundamental Agent**: 5-pillar scorecard, forensic accounting anomaly checks, and cash flow bridge reconciliation.
-* **Technical Agent**: Trend state identification, support and resistance mapping, and Kronos ML pattern evaluation.
+* **Technical Agent**: Trend state identification, support and resistance mapping, and a GBM baseline price forecast.
 * **News Intelligence Agent**: Entity resolution, catalyst categorization, and half-life decay modeling.
 * **Market Intelligence Agent**: Macro regime detection (Bullish, Bearish, Sideways, Turbulent) and sector rotation quadrants.
 * **Shared Evidence Store**: Persistent blackboard database (`agent_evidence_store`) with point-in-time query protection and request deduplication (`agent_data_requests`).

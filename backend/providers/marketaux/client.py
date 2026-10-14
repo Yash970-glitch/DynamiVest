@@ -9,7 +9,7 @@ Handles network communication with the Marketaux API, enforcing:
 
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 import requests
 
@@ -304,6 +304,39 @@ class MarketauxClient:
 
         # Return whatever we had cached if fresh request returned empty
         return self._get_cached_articles(query_key)
+
+    def get_company_news_as_of(
+        self,
+        symbol: str,
+        as_of_date: date,
+        lookback_days: int = 30,
+    ) -> List[Dict[str, Any]]:
+        """
+        Point-in-time read: stored articles for a symbol published in the
+        `lookback_days` window ending on `as_of_date`. Never calls the API and
+        ignores cache expiry, so historical analyses are reproducible.
+        """
+        clean_sym = symbol.strip().upper().replace(".NS", "").replace(".BO", "")
+        conn = self._get_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT raw_payload
+                    FROM news_articles
+                    WHERE query_key = %s
+                      AND (published_at AT TIME ZONE 'Asia/Kolkata')::date <= %s
+                      AND (published_at AT TIME ZONE 'Asia/Kolkata')::date > %s
+                    ORDER BY published_at DESC;
+                    """,
+                    (f"COMPANY:{clean_sym}", as_of_date, as_of_date - timedelta(days=lookback_days)),
+                )
+                return [
+                    (r[0] if isinstance(r[0], dict) else json.loads(r[0]))
+                    for r in cur.fetchall() if r[0]
+                ]
+        finally:
+            conn.close()
 
     def get_market_news(self, force_refresh: bool = False) -> List[Dict[str, Any]]:
         """

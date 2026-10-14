@@ -147,7 +147,7 @@ class TestReturnAndSynthesisEngines(unittest.TestCase):
             average_daily_volume=300000, liquidity_proxy_tier="High"
         )
         mh = self.ret_engine.compute_multi_horizon_expected_return(
-            technical_evidence={"kronos_forecast": {"expected_forward_return_pct": 2.0}},
+            technical_evidence={"price_forecast": {"expected_forward_return_pct": 2.0}},
             fundamental_evidence={"dupont_analysis": {"roe_latest": 0.20}, "scorecard": {"overall_fundamental_score": 85.0}},
             news_evidence={"net_financial_impact_score": 10.0},
             market_evidence={"sector_forward_bias_20d": {"IT": "Outperform"}},
@@ -180,7 +180,7 @@ class TestReturnAndSynthesisEngines(unittest.TestCase):
 
         from backend.agents.risk_reward.schema import ExpectedReturnHorizon
         mh = MultiHorizonExpectedReturn(
-            short_term_20d=ExpectedReturnHorizon("SHORT_TERM", 20, 2.5, "Kronos", 0.75, -2.0, 5.0),
+            short_term_20d=ExpectedReturnHorizon("SHORT_TERM", 20, 2.5, "Baseline", 0.75, -2.0, 5.0),
             medium_term_60d=ExpectedReturnHorizon("MEDIUM_TERM", 60, 5.0, "Sector", 0.70, 0.0, 10.0),
             long_term_12m=ExpectedReturnHorizon("LONG_TERM", 252, 14.5, "Fundamental", 0.80, 5.0, 25.0),
         )
@@ -218,7 +218,7 @@ class TestReturnAndSynthesisEngines(unittest.TestCase):
         """Verify Bull, Base, Bear scenario probabilities sum to 1.0."""
         from backend.agents.risk_reward.schema import ExpectedReturnHorizon
         mh = MultiHorizonExpectedReturn(
-            short_term_20d=ExpectedReturnHorizon("SHORT_TERM", 20, 2.5, "Kronos", 0.75, -2.0, 5.0),
+            short_term_20d=ExpectedReturnHorizon("SHORT_TERM", 20, 2.5, "Baseline", 0.75, -2.0, 5.0),
             medium_term_60d=ExpectedReturnHorizon("MEDIUM_TERM", 60, 5.0, "Sector", 0.70, 0.0, 10.0),
             long_term_12m=ExpectedReturnHorizon("LONG_TERM", 252, 14.5, "Fundamental", 0.80, 5.0, 25.0),
         )
@@ -281,7 +281,7 @@ class TestReturnAndSynthesisEngines(unittest.TestCase):
         self.assertEqual(len(alternatives), 1)
         self.assertEqual(alternatives[0].symbol, "INFY")
         self.assertEqual(alternatives[0].comparison_type, "HIGHER_RETURN_SAME_RISK")
-        self.assertIn("INFY offers superior expected 12M return", alternatives[0].comparative_advantage_narrative)
+        self.assertIn("INFY has a higher comparable-basis 12M return estimate", alternatives[0].comparative_advantage_narrative)
 
 
 class TestRiskRewardAgentIntegration(unittest.TestCase):

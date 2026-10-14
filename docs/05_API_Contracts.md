@@ -58,7 +58,7 @@ class TechnicalAnalysisReport:
     moving_average_alignment: str # 'BULLISH_ALIGNED', 'BEARISH_ALIGNED', 'MIXED'
     key_support: float
     key_resistance: float
-    kronos_forecast_score: float # Machine learning directional confidence
+    price_forecast: dict         # Baseline forecast with model_version and methodology
     overall_technical_score: float # 0.0 to 100.0
 ```
 

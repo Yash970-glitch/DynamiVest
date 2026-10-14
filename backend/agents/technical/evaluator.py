@@ -17,7 +17,7 @@ import numpy as np
 
 from backend.database.connection import get_connection
 from backend.agents.technical.schema import (
-    KronosForecast,
+    PriceForecast,
     TechnicalAnalysisReport,
 )
 
@@ -46,7 +46,7 @@ class ForecastEvaluator:
         Evaluate a TechnicalAnalysisReport against future realized price data.
         df_future_prices must contain 'candle_datetime' and 'close_price' for the horizon window.
         """
-        kf = report.kronos_forecast
+        kf = report.price_forecast
         sec = report.security_info
         base_price = sec.last_close_price
         pred_terminal = kf.projected_price_terminal
@@ -132,7 +132,7 @@ class ForecastEvaluator:
         Insert or update forecast evaluation in technical_forecast_evaluations table.
         """
         sec = report.security_info
-        kf = report.kronos_forecast
+        kf = report.price_forecast
         pat = report.pattern_relationship
         syn = report.synthesis
 

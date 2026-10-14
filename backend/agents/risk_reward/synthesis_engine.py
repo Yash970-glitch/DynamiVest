@@ -118,7 +118,7 @@ class SynthesisEngine:
         r_base = round(er_base, 2)
         r_bear = round(er_base - (max(vol, max_dd * 0.5) * 1.10), 2)
 
-        # Calibrate probabilities based on alignment and risk score
+        # Heuristic probability table keyed on alignment and risk score (not calibrated)
         if signal_alignment.alignment_level == "HIGH_CONVERGENCE":
             p_bull = 0.35
             p_base = 0.50
@@ -170,7 +170,7 @@ class SynthesisEngine:
             base_scenario=base,
             bear_scenario=bear,
             weighted_expected_return=weighted_er,
-            probability_calibration_status="CALIBRATED_REGIME_HEURISTIC",
+            probability_calibration_status="UNCALIBRATED_HEURISTIC_TABLE",
         )
 
     def evaluate_standalone_attractiveness(
@@ -234,7 +234,7 @@ class SynthesisEngine:
                     peer_volatility=round(p_vol, 2),
                     peer_sortino=round(p_sortino, 2),
                     comparative_advantage_narrative=(
-                        f"{p_sym} offers superior expected 12M return ({p_er:.1f}% vs {current_er:.1f}%) "
+                        f"{p_sym} has a higher comparable-basis 12M return estimate ({p_er:.1f}% vs {current_er:.1f}%; Rf + ROE spread, heuristic) "
                         f"with comparable systematic risk (Beta {p_beta:.2f} vs {current_beta:.2f}) "
                         f"and enhanced downside efficiency (Sortino {p_sortino:.2f} vs {current_sortino:.2f})."
                     ),
@@ -252,7 +252,7 @@ class SynthesisEngine:
                     peer_volatility=round(p_vol, 2),
                     peer_sortino=round(p_sortino, 2),
                     comparative_advantage_narrative=(
-                        f"{p_sym} achieves comparable return profile ({p_er:.1f}% vs {current_er:.1f}%) "
+                        f"{p_sym} has a similar comparable-basis return estimate ({p_er:.1f}% vs {current_er:.1f}%) "
                         f"with materially lower volatility ({p_vol:.1f}% vs {current_vol:.1f}%) "
                         f"and reduced systematic exposure (Beta {p_beta:.2f} vs {current_beta:.2f})."
                     ),

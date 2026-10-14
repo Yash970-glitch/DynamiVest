@@ -12,8 +12,8 @@ from backend.agents.technical.schema import (
     IndicatorEvidence,
     HistoricalPatternMatch,
     PatternRelationshipAnalysis,
-    KronosPathPoint,
-    KronosForecast,
+    ForecastPathPoint,
+    PriceForecast,
     PriceLevelZone,
     SupportResistanceAnalysis,
     TechnicalSynthesis,
@@ -54,7 +54,7 @@ def _create_mock_report():
         historical_match_count=10,
     )
     path_points = [
-        KronosPathPoint(
+        ForecastPathPoint(
             step=i + 1,
             forecast_date=f"2026-01-{i+2:02d}",
             predicted_close=100.0 + (i * 0.5),
@@ -64,7 +64,7 @@ def _create_mock_report():
         )
         for i in range(5)
     ]
-    kf = KronosForecast(
+    kf = PriceForecast(
         forecast_horizon_days=5,
         current_price=100.0,
         projected_price_terminal=102.5,
@@ -86,7 +86,7 @@ def _create_mock_report():
         indicator_evidence=ind,
         market_structure=ms,
         pattern_relationship=pat,
-        kronos_forecast=kf,
+        price_forecast=kf,
         synthesis=syn,
         chart_data=cd,
     )

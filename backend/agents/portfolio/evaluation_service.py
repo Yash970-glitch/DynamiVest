@@ -105,7 +105,7 @@ class PortfolioEvaluationService:
             cursor.execute(
                 """
                 SELECT company_id, candle_datetime, close_price
-                FROM price_history
+                FROM price_history_clean
                 WHERE company_id = ANY(%s) AND timeframe = '1d'
                 ORDER BY candle_datetime ASC;
                 """,

@@ -98,7 +98,7 @@ class NewsIntelligenceAgent:
                 cur.execute(
                     """
                     SELECT candle_datetime, close_price
-                    FROM price_history
+                    FROM price_history_clean
                     WHERE company_id = %s AND timeframe = '1D'
                     ORDER BY candle_datetime DESC
                     LIMIT 5;
@@ -138,6 +138,7 @@ class NewsIntelligenceAgent:
         symbol: str,
         force_refresh: bool = False,
         force_fetch: bool = False,
+        as_of_date: Optional[date] = None,
     ) -> CompanyNewsState:
         """
         Analyze financial news and determine whether it is good or bad for the target company,
@@ -147,8 +148,13 @@ class NewsIntelligenceAgent:
         comp_name = resolved.get("company_name", symbol) if resolved else symbol
         comp_id = resolved.get("company_id") if resolved else None
 
-        # Check move trigger
-        is_triggered, trigger_reason, ret_1d, ret_3d = self.check_stock_move_trigger(symbol)
+        pit_mode = as_of_date is not None and as_of_date < date.today()
+
+        # Check move trigger (live mode only; point-in-time reads stored articles)
+        if pit_mode:
+            is_triggered, trigger_reason, ret_1d, ret_3d = True, f"Point-in-time read as of {as_of_date}", None, None
+        else:
+            is_triggered, trigger_reason, ret_1d, ret_3d = self.check_stock_move_trigger(symbol)
 
         if not is_triggered and not force_fetch:
             summary = (
@@ -174,8 +180,12 @@ class NewsIntelligenceAgent:
                 recent_price_move_3d=ret_3d,
             )
 
-        # Fetch articles (PostgreSQL cache first, then API)
-        raw_articles = self.client.get_company_news(symbol, force_refresh=force_refresh)
+        # Fetch articles (PostgreSQL cache first, then API). Point-in-time runs
+        # only see stored articles published on or before as_of_date.
+        if pit_mode:
+            raw_articles = self.client.get_company_news_as_of(symbol, as_of_date)
+        else:
+            raw_articles = self.client.get_company_news(symbol, force_refresh=force_refresh)
 
         events: List[NewsEvent] = []
         sentiments: List[float] = []
@@ -191,7 +201,9 @@ class NewsIntelligenceAgent:
             event_id = self.catalyst_engine.persist_event(event)
             if event_id:
                 event.event_id = event_id
-                self.event_study_engine.evaluate_event_returns(event)
+                # Realised post-event returns are future data for a historical run
+                if not pit_mode:
+                    self.event_study_engine.evaluate_event_returns(event)
 
             events.append(event)
             sentiments.append(event.article_sentiment_score)
@@ -251,7 +263,7 @@ class NewsIntelligenceAgent:
                 entity_id=symbol.upper(),
                 agent_type="NEWS",
                 structured_output=state.to_dict(),
-                data_as_of=date.today(),
+                data_as_of=as_of_date or date.today(),
                 company_id=comp_id,
                 entity_type="COMPANY",
                 agent_version="1.0",
@@ -261,6 +273,7 @@ class NewsIntelligenceAgent:
                     "net_impact_score": net_impact_score,
                     "dominant_direction": dominant_direction,
                 },
+                pit_as_of=as_of_date,
             )
         except Exception as ex:
             logger.warning("Failed to persist news analysis to evidence store: %s", ex)

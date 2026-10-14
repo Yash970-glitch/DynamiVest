@@ -30,6 +30,7 @@ from backend.database.connection import get_connection
 from backend.agents.common.evidence_store import AgentEvidenceStore
 from backend.agents.common.freshness_policy import DEFAULT_FRESHNESS_POLICIES
 from backend.agents.common.data_request_manager import DataRequestManager
+from backend.agents.common.symbol_resolver import resolve_company
 from backend.agents.fundamental.agent import FundamentalAnalysisAgent
 from backend.agents.technical.agent import TechnicalAnalysisAgent
 from backend.agents.news.service import NewsIntelligenceService
@@ -81,6 +82,20 @@ class OrchestrationService:
             self.evidence_store = AgentEvidenceStore(connection=self.connection)
             self.request_manager = DataRequestManager(connection=self.connection)
             self.portfolio_agent = PortfolioAgent(connection=self.connection)
+
+    def close(self):
+        """Release the database connection unless it was supplied by the caller."""
+        if not self._external_conn and self.connection is not None:
+            try:
+                self.connection.close()
+            except Exception:
+                pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
 
     def _record_run_start(
         self,
@@ -193,21 +208,8 @@ class OrchestrationService:
             cursor = self.connection.cursor()
 
             # 1. Resolve Company Identifier
-            cursor.execute(
-                """
-                SELECT c.company_id, c.symbol, c.company_name, s.sector_name
-                FROM companies c
-                LEFT JOIN sectors s ON c.sector_id = s.sector_id
-                WHERE UPPER(c.symbol) = %s 
-                   OR c.symbol ILIKE %s
-                   OR c.company_name ILIKE %s
-                   OR REPLACE(c.company_name, ' ', '') ILIKE %s
-                LIMIT 1;
-                """,
-                (clean_symbol, f"%{clean_symbol}%", f"%{clean_symbol}%", f"%{clean_symbol}%"),
-            )
-            c_row = cursor.fetchone()
-            if not c_row:
+            resolved = resolve_company(self.connection, clean_symbol)
+            if resolved is None:
                 err_msg = f"Unknown company symbol: '{clean_symbol}'. Not found in database."
                 errors.append(err_msg)
                 duration = time.time() - start_time
@@ -222,7 +224,7 @@ class OrchestrationService:
                     errors=errors,
                 )
 
-            company_id, canonical_symbol, company_name, sector_name = c_row
+            company_id, canonical_symbol = resolved.company_id, resolved.symbol
             cursor.close()
 
             # 2. Check Data Availability in Feature Store / Price History
@@ -254,6 +256,7 @@ class OrchestrationService:
                     entity_id=canonical_symbol,
                     agents=["FUNDAMENTAL", "TECHNICAL", "NEWS", "MARKET_INTELLIGENCE"],
                     max_age_days=DEFAULT_FRESHNESS_POLICIES["agent_analyses"].max_staleness_calendar_days,
+                    as_of_date=as_of_date,
                 )
 
             # 4. Determine missing or stale specialists
@@ -281,13 +284,13 @@ class OrchestrationService:
                         conn_worker = get_connection()
                         if agent_name == "FUNDAMENTAL":
                             f_agent = FundamentalAnalysisAgent(connection=conn_worker)
-                            f_agent.analyze(symbol=canonical_symbol)
+                            f_agent.analyze(symbol=canonical_symbol, as_of_date=as_of_date)
                         elif agent_name == "TECHNICAL":
                             t_agent = TechnicalAnalysisAgent(connection=conn_worker)
-                            t_agent.analyze(symbol=canonical_symbol)
+                            t_agent.analyze(symbol=canonical_symbol, as_of_date=as_of_date)
                         elif agent_name == "NEWS":
                             n_service = NewsIntelligenceService()
-                            n_service.get_company_news(symbol=canonical_symbol)
+                            n_service.get_company_news(symbol=canonical_symbol, as_of_date=as_of_date)
                         elif agent_name == "MARKET_INTELLIGENCE":
                             m_agent = MarketSentimentAgent()
                             m_agent.run_analysis(as_of_date=as_of_date)

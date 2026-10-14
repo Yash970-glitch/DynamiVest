@@ -5,7 +5,7 @@ Runs the full Technical Analysis Agent pipeline for any stock symbol:
 - Deterministic Confluence
 - Market Structure & Support / Resistance
 - Pattern & Relationship Similarity Model
-- Kronos Probabilistic Price Path Forecast
+- Baseline Probabilistic Price Path Forecast
 - Technical Synthesis & Risk Assessment
 """
 
@@ -37,7 +37,7 @@ def verify_technical_agent(symbol: str = "TCS", horizon: int = 21):
         ind = report.indicator_evidence
         ms = report.market_structure
         pat = report.pattern_relationship
-        kr = report.kronos_forecast
+        kr = report.price_forecast
         syn = report.synthesis
 
         print(f"Company             : {sec.company_name} ({sec.symbol})")
@@ -111,8 +111,8 @@ def verify_technical_agent(symbol: str = "TCS", horizon: int = 21):
             for m in pat.top_historical_matches:
                 print(f"  • {m.historical_date}: Similarity {m.similarity_score*100:.1f}% -> Forward +5D: {m.subsequent_5d_return*100:+.2f}%, +20D: {m.subsequent_20d_return*100:+.2f}%, +60D: {m.subsequent_60d_return*100:+.2f}%")
 
-        # 5. Kronos Probabilistic Price Path Forecast
-        print("\n5. KRONOS K-LINE FORECASTING MODEL")
+        # 5. Baseline Probabilistic Price Path Forecast
+        print("\n5. BASELINE PRICE FORECAST (GBM)")
         print("-" * 85)
         print(f"Model Architecture  : {kr.model_version}")
         print(f"Horizon             : {kr.forecast_horizon_days} Trading Days")
@@ -143,7 +143,7 @@ def verify_technical_agent(symbol: str = "TCS", horizon: int = 21):
             for ev in syn.conflicting_evidence:
                 print(f"  ⚠ {ev}")
         else:
-            print("\nConflicting / Diverging Technical Evidence: None detected across indicator, pattern, and Kronos layers.")
+            print("\nConflicting / Diverging Technical Evidence: None detected across indicator, pattern, and forecast layers.")
 
         print("\nKey Technical Risks:")
         for rk in syn.key_technical_risks:

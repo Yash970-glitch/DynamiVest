@@ -87,7 +87,7 @@ def verify_risk_reward_agent(symbol: str = "TCS"):
         if cb:
             print(f"  • Baseline Rf Drift       : +{cb.get('baseline_rf_rate', 0.0):.2f}% (10Y G-Sec par yield)")
             print(f"  • Fundamental Anchor      : +{cb.get('fundamental_anchor_contribution', 0.0):.2f}% (ROE & Margin Durability)")
-            print(f"  • Technical Momentum      : {cb.get('technical_momentum_contribution', 0.0):+.2f}% (Trend & Kronos Forecast)")
+            print(f"  • Technical Momentum      : {cb.get('technical_momentum_contribution', 0.0):+.2f}% (Trend & baseline forecast)")
             print(f"  • Market Regime Spread    : +{cb.get('market_regime_contribution', 0.0):.2f}% (Macro Sector Sentiment)")
             print(f"  • News Catalyst Impact    : {cb.get('news_catalyst_contribution', 0.0):+.2f}%")
             print(f"  • Tail Risk Penalty       : {cb.get('risk_penalty_discount', 0.0):+.2f}%")

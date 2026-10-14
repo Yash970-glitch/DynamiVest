@@ -131,23 +131,30 @@ class PortfolioConstructionService:
                         "expected_alpha": rr_report.alpha_assessment.expected_alpha_capm_12m,
                     }
                 else:
-                    # Fallback if Risk & Reward analysis incomplete
-                    warnings.append(f"Risk & Reward assessment missing or incomplete for {sym}. Utilizing fallback.")
-                    exp_ret = 12.0
-                    vol = 22.0
-                    beta = 1.0
-                    evidence_refs[sym] = {"status": "FALLBACK"}
+                    # No made-up expected return: a stock without an assessment is
+                    # excluded from optimisation instead of being given a flat 12%.
+                    warnings.append(
+                        f"Risk & Reward assessment missing or incomplete for {sym}; excluded from optimisation."
+                    )
+                    evidence_refs[sym] = {"status": "EXCLUDED_NO_ASSESSMENT"}
+                    continue
 
                 exp_returns[sym] = exp_ret
                 volatilities[sym] = vol
                 betas[sym] = beta
+
+            valid_symbols = [s for s in valid_symbols if s in exp_returns]
+            if len(valid_symbols) < 2:
+                raise ValueError(
+                    "Fewer than 2 candidates have a Risk & Reward assessment; cannot optimise."
+                )
 
             # 3. Pull Historical Price History to Build Date-Aligned Daily Returns & Covariance
             company_ids = [company_info[s]["company_id"] for s in valid_symbols]
             cursor.execute(
                 """
                 SELECT company_id, candle_datetime, close_price
-                FROM price_history
+                FROM price_history_clean
                 WHERE company_id = ANY(%s) AND timeframe = '1d'
                 ORDER BY candle_datetime ASC;
                 """,

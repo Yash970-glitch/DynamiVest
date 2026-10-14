@@ -44,7 +44,7 @@ class EventStudyEngine:
                 cur.execute(
                     """
                     SELECT candle_datetime, close_price
-                    FROM price_history
+                    FROM price_history_clean
                     WHERE company_id = %s AND timeframe = '1D' AND candle_datetime >= %s
                     ORDER BY candle_datetime ASC
                     LIMIT 25;
@@ -58,7 +58,7 @@ class EventStudyEngine:
                     cur.execute(
                         """
                         SELECT candle_datetime, close_price
-                        FROM price_history
+                        FROM price_history_clean
                         WHERE company_id = %s AND timeframe = '1D' AND candle_datetime <= %s
                         ORDER BY candle_datetime DESC
                         LIMIT 1;
@@ -70,7 +70,7 @@ class EventStudyEngine:
                         cur.execute(
                             """
                             SELECT candle_datetime, close_price
-                            FROM price_history
+                            FROM price_history_clean
                             WHERE company_id = %s AND timeframe = '1D' AND candle_datetime > %s
                             ORDER BY candle_datetime ASC
                             LIMIT 25;

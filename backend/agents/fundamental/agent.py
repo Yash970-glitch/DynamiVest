@@ -43,6 +43,8 @@ from backend.agents.fundamental.cross_statement import CrossStatementTriangulato
 from backend.agents.fundamental.market_sector_benchmark import MarketSectorBenchmarkEngine
 from backend.agents.fundamental.data_quality import DataQualityAuditor
 from backend.agents.common.evidence_store import AgentEvidenceStore
+from backend.agents.common.point_in_time import effective_as_of, financials_available_sql
+from backend.agents.common.symbol_resolver import resolve_company
 
 logger = logging.getLogger(__name__)
 
@@ -66,58 +68,39 @@ class FundamentalAnalysisAgent:
             self._connection = get_connection()
         return self._connection
 
-    def analyze(self, symbol: str) -> Optional[FundamentalAnalysisReport]:
+    def analyze(self, symbol: str, as_of_date: Optional[date] = None) -> Optional[FundamentalAnalysisReport]:
         """
         Execute full fundamental, forensic, and cross-statement analysis for a given company ticker.
+
+        Only statements that were publicly filed on or before `as_of_date` (today when
+        omitted) are used, and the price is the last close on or before that date.
         """
-        clean_sym = symbol.strip().upper()
-        norm_query = "".join(c for c in clean_sym.lower() if c.isalnum())
+        pit_date = effective_as_of(as_of_date)
+        resolved = resolve_company(self.connection, symbol)
+        if resolved is None:
+            return None
+        company_id = resolved.company_id
+        resolved_sym = resolved.symbol
+        company_name = resolved.company_name
+        ind_id = resolved.industry_id
+        sec_id = resolved.sector_id
+        sec_name = resolved.sector_name or "General Sector"
+        ind_name = resolved.industry_name or "General Industry"
+        is_financial = "Bank" in sec_name or "Financial" in sec_name or "Bank" in ind_name
+        avail = financials_available_sql("period_end")
+        avail_feat = financials_available_sql("period_end_date")
 
         cursor = self.connection.cursor()
         try:
-            # 1. Resolve Company Metadata with Sector & Industry Joins
-            cursor.execute(
-                """
-                SELECT 
-                    c.company_id, c.symbol, c.company_name, c.industry_id, c.sector_id,
-                    COALESCE(s.sector_name, 'General Sector') as sector_name,
-                    COALESCE(i.industry_name, 'General Industry') as industry_name
-                FROM companies c
-                LEFT JOIN sectors s ON c.sector_id = s.sector_id
-                LEFT JOIN industries i ON c.industry_id = i.industry_id
-                WHERE UPPER(c.symbol) = %s
-                   OR c.symbol ILIKE %s
-                   OR c.company_name ILIKE %s
-                   OR LOWER(REPLACE(REPLACE(c.company_name, ' ', ''), '-', '')) ILIKE %s
-                   OR LOWER(REPLACE(REPLACE(c.symbol, ' ', ''), '-', '')) ILIKE %s
-                ORDER BY 
-                    CASE 
-                        WHEN UPPER(c.symbol) = %s THEN 0
-                        WHEN LOWER(REPLACE(c.symbol, ' ', '')) = %s THEN 1
-                        WHEN LOWER(REPLACE(c.company_name, ' ', '')) ILIKE %s THEN 2
-                        ELSE 3
-                    END, 
-                    c.company_id ASC
-                LIMIT 1;
-                """,
-                (clean_sym, f"%{clean_sym}%", f"%{clean_sym}%", f"%{norm_query}%", f"%{norm_query}%", clean_sym, norm_query, f"%{norm_query}%"),
-            )
-            company_row = cursor.fetchone()
-            if not company_row:
-                return None
-
-            company_id, resolved_sym, company_name, ind_id, sec_id, sec_name, ind_name = company_row
-            is_financial = "Bank" in sec_name or "Financial" in sec_name or "Bank" in ind_name
-
             # 2. Fetch Multi-Year Income Statements
             cursor.execute(
                 """
                 SELECT *
                 FROM income_statement
-                WHERE company_id = %s AND period_type = 'annual'
+                WHERE company_id = %s AND period_type = 'annual' AND {avail}
                 ORDER BY period_end ASC;
-                """,
-                (company_id,),
+                """.format(avail=avail),
+                (company_id, pit_date),
             )
             inc_cols = [desc[0] for desc in cursor.description]
             inc_rows = cursor.fetchall()
@@ -128,10 +111,10 @@ class FundamentalAnalysisAgent:
                 """
                 SELECT *
                 FROM balance_sheet
-                WHERE company_id = %s AND period_type = 'annual'
+                WHERE company_id = %s AND period_type = 'annual' AND {avail}
                 ORDER BY period_end ASC;
-                """,
-                (company_id,),
+                """.format(avail=avail),
+                (company_id, pit_date),
             )
             bal_cols = [desc[0] for desc in cursor.description]
             bal_rows = cursor.fetchall()
@@ -142,10 +125,10 @@ class FundamentalAnalysisAgent:
                 """
                 SELECT *
                 FROM cash_flow_statement
-                WHERE company_id = %s AND period_type = 'annual'
+                WHERE company_id = %s AND period_type = 'annual' AND {avail}
                 ORDER BY period_end ASC;
-                """,
-                (company_id,),
+                """.format(avail=avail),
+                (company_id, pit_date),
             )
             cf_cols = [desc[0] for desc in cursor.description]
             cf_rows = cursor.fetchall()
@@ -156,10 +139,10 @@ class FundamentalAnalysisAgent:
                 """
                 SELECT *
                 FROM fundamental_features
-                WHERE company_id = %s AND period_type = 'annual'
+                WHERE company_id = %s AND period_type = 'annual' AND {avail}
                 ORDER BY period_end_date ASC;
-                """,
-                (company_id,),
+                """.format(avail=avail_feat),
+                (company_id, pit_date),
             )
             feat_cols = [desc[0] for desc in cursor.description]
             feat_rows = cursor.fetchall()
@@ -169,12 +152,13 @@ class FundamentalAnalysisAgent:
             cursor.execute(
                 """
                 SELECT close_price
-                FROM price_history
+                FROM price_history_clean
                 WHERE company_id = %s AND timeframe = '1d'
+                  AND (candle_datetime AT TIME ZONE 'Asia/Kolkata')::date <= %s
                 ORDER BY candle_datetime DESC
                 LIMIT 1;
                 """,
-                (company_id,),
+                (company_id, pit_date),
             )
             price_row = cursor.fetchone()
             last_price = float(price_row[0]) if price_row else 0.0
@@ -207,6 +191,7 @@ class FundamentalAnalysisAgent:
             company_id=company_id,
             industry_id=ind_id,
             industry_name=ind_name,
+            as_of_date=pit_date,
         )
 
         # D. Cash Conversion Bridge (PAT -> CFO -> FCF)
@@ -249,6 +234,7 @@ class FundamentalAnalysisAgent:
             target_pat_margin=t_pat_m,
             target_rev_growth=t_rev_g,
             target_pe=t_pe,
+            as_of_date=pit_date,
         )
         all_diagnostics.extend(d_ms)
 
@@ -339,6 +325,7 @@ class FundamentalAnalysisAgent:
                     "health_grade": scorecard.health_grade,
                     "latest_fiscal_year": latest_fy,
                 },
+                pit_as_of=as_of_date,
             )
         except Exception as ex:
             logger.warning("Failed to persist fundamental analysis to evidence store: %s", ex)

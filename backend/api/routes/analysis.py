@@ -4,23 +4,23 @@ Company Multi-Agent Analysis API Endpoints
 
 from datetime import date
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from backend.orchestrator.service import OrchestrationService
+from backend.api.deps import get_orchestrator
 from backend.api.schemas import CompanyAnalysisRequest, APIResponseEnvelope
 
 router = APIRouter(prefix="/analysis", tags=["Security Analysis"])
 
 
 @router.post("/company", response_model=APIResponseEnvelope, summary="Run Complete Multi-Agent Analysis")
-def analyze_company(request: CompanyAnalysisRequest):
+def analyze_company(request: CompanyAnalysisRequest, orchestrator: OrchestrationService = Depends(get_orchestrator)):
     """
     Triggers complete multi-agent analysis for a company:
     - Checks evidence cache before running compute.
     - Concurrently runs missing specialist agents (Fundamental, Technical, News, Market).
     - Synthesizes risk, return, and alpha metrics via Risk & Reward Agent.
     """
-    orchestrator = OrchestrationService()
     result = orchestrator.analyze_company(
         symbol=request.symbol,
         as_of_date=request.as_of_date,
@@ -56,9 +56,9 @@ def get_company_analysis(
     symbol: str,
     as_of_date: Optional[date] = Query(None, description="Point-in-time date"),
     force_refresh: bool = Query(False, description="Force re-execution of agents"),
+    orchestrator: OrchestrationService = Depends(get_orchestrator),
 ):
     """Convenience GET endpoint to analyze or retrieve analysis for a stock ticker."""
-    orchestrator = OrchestrationService()
     result = orchestrator.analyze_company(
         symbol=symbol,
         as_of_date=as_of_date,

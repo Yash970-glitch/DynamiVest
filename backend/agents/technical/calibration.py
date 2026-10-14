@@ -8,6 +8,7 @@ Analyzes historical forecast errors and dynamically self-calibrates model parame
 - Tunes technical bias confidence thresholds to maximize simulated risk-adjusted returns
 """
 
+from datetime import date
 from typing import Dict, Any, Optional, Tuple, List
 import pandas as pd
 import numpy as np
@@ -38,14 +39,16 @@ class SelfLearningCalibrator:
         self,
         symbol: Optional[str] = None,
         lookback_evaluations: int = 50,
+        as_of_date: Optional[date] = None,
     ) -> Dict[str, Any]:
         """
         Calculate calibrated parameters from recent historical evaluations.
         If symbol is provided, prioritizes stock-specific calibration; otherwise uses global calibration.
         """
+        pit_date = as_of_date or date.today()
         cursor = self.connection.cursor()
         try:
-            # Query recent completed evaluations
+            # Query recent completed evaluations whose outcome was known by as_of
             if symbol:
                 cursor.execute(
                     """
@@ -55,10 +58,11 @@ class SelfLearningCalibrator:
                         predicted_return_pct, realized_return_pct
                     FROM technical_forecast_evaluations
                     WHERE symbol = %s AND evaluation_status = 'evaluated'
+                      AND realized_date <= %s
                     ORDER BY forecast_date DESC
                     LIMIT %s;
                     """,
-                    (symbol.strip().upper(), lookback_evaluations),
+                    (symbol.strip().upper(), pit_date, lookback_evaluations),
                 )
             else:
                 cursor.execute(
@@ -69,10 +73,11 @@ class SelfLearningCalibrator:
                         predicted_return_pct, realized_return_pct
                     FROM technical_forecast_evaluations
                     WHERE evaluation_status = 'evaluated'
+                      AND realized_date <= %s
                     ORDER BY forecast_date DESC
                     LIMIT %s;
                     """,
-                    (lookback_evaluations,),
+                    (pit_date, lookback_evaluations),
                 )
 
             cols = [desc[0] for desc in cursor.description]

@@ -97,6 +97,70 @@ class ReturnEngine:
             erp_metadata=erp_metadata,
         )
 
+    # Sanity bounds only. These are wide on purpose: a stock can be expected to lose money.
+    LT_RETURN_BOUNDS = (-40.0, 60.0)
+
+    @staticmethod
+    def extract_roe(fundamental_evidence: Optional[Dict[str, Any]]) -> Optional[float]:
+        """ROE as a decimal from fundamental evidence, or None when unavailable."""
+        if not fundamental_evidence:
+            return None
+        dupont = fundamental_evidence.get("dupont_analysis") or {}
+        for key in ("calculated_roe", "roe_latest"):
+            val = dupont.get(key)
+            if val is not None:
+                try:
+                    return float(val)
+                except (TypeError, ValueError):
+                    continue
+        return None
+
+    @staticmethod
+    def fundamental_anchor_contribution(
+        roe: Optional[float],
+        health_score: Optional[float],
+        risk_free_rate_pct: float,
+    ) -> float:
+        """
+        Heuristic excess return attributable to return on equity and balance-sheet
+        health: 0.35 x (ROE - Rf) + 0.08 x (health - 50), clipped to [-6, +10]%.
+        Missing inputs contribute zero rather than a favourable default.
+        """
+        contrib = 0.0
+        if roe is not None:
+            contrib += ((roe * 100.0) - risk_free_rate_pct) * 0.35
+        if health_score is not None:
+            contrib += (health_score - 50.0) * 0.08
+        return round(float(np.clip(contrib, -6.0, 10.0)), 2)
+
+    @classmethod
+    def comparable_long_term_return(
+        cls,
+        roe: Optional[float],
+        health_score: Optional[float],
+        risk_free_rate_pct: float,
+        volatility_252d: float,
+    ) -> float:
+        """
+        Long-term expected return built only from inputs available for every stock
+        (Rf, ROE, health, volatility). Used to compare a stock with its peers on
+        the same basis, so peer rankings are not artefacts of differing formulas.
+        """
+        risk_penalty = -0.50 if volatility_252d > 28.0 else 0.0
+        er = risk_free_rate_pct + cls.fundamental_anchor_contribution(roe, health_score, risk_free_rate_pct) + risk_penalty
+        return round(float(np.clip(er, *cls.LT_RETURN_BOUNDS)), 2)
+
+    @staticmethod
+    def market_regime_contribution(market_evidence: Optional[Dict[str, Any]]) -> float:
+        """(market health - 50) / 25, clipped to [-2, +2]%. Zero when no market evidence."""
+        if not market_evidence:
+            return 0.0
+        regime = market_evidence.get("market_regime") or {}
+        health = regime.get("overall_market_health")
+        if health is None:
+            return 0.0
+        return round(float(np.clip((float(health) - 50.0) / 25.0, -2.0, 2.0)), 2)
+
     def compute_multi_horizon_expected_return(
         self,
         technical_evidence: Optional[Dict[str, Any]],
@@ -107,102 +171,73 @@ class ReturnEngine:
         risk_free_rate_pct: float = 6.92,
     ) -> MultiHorizonExpectedReturn:
         """
-        Builds distinct, methodology-anchored expected return forecasts for:
-        1. Short-Term (20D): Kronos Neural Transformer forecast + News catalyst adjustment
-        2. Medium-Term (60D): Sector forward bias + Technical trend continuation
-        3. Long-Term (12M): Fundamental return on capital (ROE/ROCE) + Valuation trajectory
+        Builds heuristic expected return estimates for three horizons. None of
+        these are validated forecasts; each horizon carries its methodology.
+
+        1. Short-term (20D): technical price forecast median + news adjustment.
+        2. Medium-term (60D): blend of short-term drift and long-term estimate.
+        3. Long-term (12M): Rf + fundamental anchor + technical + market + news - risk penalty.
         """
-        # =====================================================================
-        # 1. Short-Term Horizon (20-30 Trading Days)
-        # =====================================================================
-        st_ret = 1.5  # Baseline default drift
-        st_conf = 0.65
+        # 1. Short-term
+        st_ret = 0.0
+        st_conf = 0.40
         st_lower = -5.0
-        st_upper = +7.0
-        st_anchor = "Market Drift Baseline"
+        st_upper = +5.0
+        st_anchor = "No technical forecast available"
+        st_method = "No price forecast; zero expected drift assumed."
         news_adj = 0.0
 
-        if technical_evidence and "kronos_forecast" in technical_evidence:
-            kf = technical_evidence["kronos_forecast"]
-            st_ret = float(kf.get("expected_forward_return_pct", 1.5))
-            st_conf = float(1.0 - kf.get("uncertainty_score", 0.35))
-            st_anchor = "Kronos Neural Price Forecast"
+        fc = (technical_evidence or {}).get("price_forecast")
+        if fc:
+            st_ret = float(fc.get("expected_forward_return_pct", 0.0))
+            st_conf = float(1.0 - fc.get("uncertainty_score", 0.5))
+            model = fc.get("model_version", "unknown")
+            st_anchor = f"Technical price forecast ({model})"
+            st_method = fc.get("methodology") or f"Median of {model} forecast paths."
+            last_p = (technical_evidence.get("security_info") or {}).get("last_close_price") or fc.get("current_price") or 0.0
+            if last_p:
+                p_10th = fc.get("lower_bound_terminal_10th", last_p * 0.95)
+                p_90th = fc.get("upper_bound_terminal_90th", last_p * 1.05)
+                st_lower = round((p_10th - last_p) / last_p * 100.0, 2)
+                st_upper = round((p_90th - last_p) / last_p * 100.0, 2)
 
-            # Check Kronos bounds
-            last_p = technical_evidence.get("security_info", {}).get("last_close_price", 100.0)
-            p_10th = kf.get("lower_bound_terminal_10th", last_p * 0.95)
-            p_90th = kf.get("upper_bound_terminal_90th", last_p * 1.05)
-            st_lower = round((p_10th - last_p) / last_p * 100.0, 2)
-            st_upper = round((p_90th - last_p) / last_p * 100.0, 2)
-
-        # News Catalyst adjustment
         if news_evidence:
-            net_impact = news_evidence.get("net_financial_impact_score", 0.0)
-            news_adj = round(net_impact * 0.03, 2)
+            net_impact = news_evidence.get("net_financial_impact_score", 0.0) or 0.0
+            news_adj = round(float(net_impact) * 0.03, 2)
             st_ret += news_adj
+            st_method += f" News adjustment {news_adj:+.2f}% (0.03 x net impact score, heuristic)."
 
         short_term = ExpectedReturnHorizon(
             horizon_label="SHORT_TERM",
             horizon_days=20,
             expected_return_pct=round(st_ret, 2),
             primary_anchor=st_anchor,
-            confidence=round(float(np.clip(st_conf, 0.40, 0.95)), 2),
+            confidence=round(float(np.clip(st_conf, 0.10, 0.95)), 2),
             uncertainty_range_lower=st_lower,
             uncertainty_range_upper=st_upper,
+            methodology=st_method,
+            is_heuristic=bool((fc or {}).get("is_heuristic", True)) or bool(news_evidence),
         )
 
-        # =====================================================================
-        # 2. Medium-Term Horizon (60 Trading Days / ~3 Months)
-        # =====================================================================
-        mt_ret = 4.0
-        mt_conf = 0.65
-        mt_anchor = "Historical Trend Extrapolation"
-
-        if market_evidence:
-            mt_ret = round(st_ret * 2.2, 2)
-            mt_conf = 0.70
-            mt_anchor = "Sector Rotation & Cross-Asset Momentum"
-        else:
-            mt_ret = round(st_ret * 2.0, 2)
-
-        medium_term = ExpectedReturnHorizon(
-            horizon_label="MEDIUM_TERM",
-            horizon_days=60,
-            expected_return_pct=round(mt_ret, 2),
-            primary_anchor=mt_anchor,
-            confidence=mt_conf,
-            uncertainty_range_lower=round(mt_ret - historical_metrics.volatility_60d * 0.5, 2),
-            uncertainty_range_upper=round(mt_ret + historical_metrics.volatility_60d * 0.5, 2),
-        )
-
-        # =====================================================================
-        # 3. Long-Term Horizon (252 Trading Days / 12 Months) & Decomposition
-        # =====================================================================
+        # 3. Long-term (computed before medium-term, which blends the two)
         baseline_rf = round(risk_free_rate_pct, 2)
-        fund_contrib = 3.50
-        lt_conf = 0.75
-        lt_anchor = "Historical Industry Return Drift"
-
+        roe = self.extract_roe(fundamental_evidence)
+        health_score = None
+        lt_conf = 0.40
+        lt_anchor = "Risk-free rate only (no fundamental evidence)"
         if fundamental_evidence:
-            scorecard = fundamental_evidence.get("scorecard", {})
-            health_score = scorecard.get("overall_fundamental_score", 70.0)
-            dupont = fundamental_evidence.get("dupont_analysis", {})
-            roe = dupont.get("roe_latest", 0.16)
-
-            # Earnings reinvestment spread over risk-free benchmark
-            spread = (roe * 100.0) - baseline_rf
-            fund_contrib = round(float(np.clip(spread * 0.35 + (health_score - 50.0) * 0.08, -2.0, 10.0)), 2)
-            lt_conf = round(float(np.clip(health_score / 100.0, 0.50, 0.92)), 2)
-            lt_anchor = "Fundamental Return on Capital (ROE & Margin Durability)"
+            health_score = (fundamental_evidence.get("scorecard") or {}).get("overall_fundamental_score")
+            lt_conf = round(float(np.clip((health_score or 50.0) / 100.0, 0.30, 0.80)), 2)
+            lt_anchor = "Fundamental return on equity and balance-sheet health"
+        fund_contrib = self.fundamental_anchor_contribution(roe, health_score, baseline_rf)
 
         tech_contrib = round(float(np.clip(st_ret * 0.35, -2.5, 4.0)), 2)
-        market_contrib = 1.00 if market_evidence else 0.50
+        market_contrib = self.market_regime_contribution(market_evidence)
         news_contrib = round(float(np.clip(news_adj * 1.5, -2.0, 2.0)), 2)
         risk_penalty = -0.50 if historical_metrics.volatility_252d > 28.0 else 0.0
 
-        lt_ret = round(baseline_rf + fund_contrib + tech_contrib + market_contrib + news_contrib + risk_penalty, 2)
-        # Ensure reasonable bounds [4.0%, 32.0%]
-        lt_ret = float(np.clip(lt_ret, 4.0, 32.0))
+        lt_raw = baseline_rf + fund_contrib + tech_contrib + market_contrib + news_contrib + risk_penalty
+        lt_ret = round(float(np.clip(lt_raw, *self.LT_RETURN_BOUNDS)), 2)
 
         contributions = ExpectedReturnContribution(
             baseline_rf_rate=baseline_rf,
@@ -211,18 +246,37 @@ class ReturnEngine:
             market_regime_contribution=market_contrib,
             news_catalyst_contribution=news_contrib,
             risk_penalty_discount=risk_penalty,
-            total_expected_return=round(lt_ret, 2),
+            total_expected_return=lt_ret,
         )
-
+        roe_txt = f"{roe * 100:.1f}%" if roe is not None else "n/a"
         long_term = ExpectedReturnHorizon(
             horizon_label="LONG_TERM",
             horizon_days=252,
-            expected_return_pct=round(lt_ret, 2),
+            expected_return_pct=lt_ret,
             primary_anchor=lt_anchor,
             confidence=lt_conf,
             uncertainty_range_lower=round(lt_ret - historical_metrics.volatility_252d * 0.8, 2),
             uncertainty_range_upper=round(lt_ret + historical_metrics.volatility_252d * 0.8, 2),
             contributions=contributions,
+            methodology=(
+                f"Heuristic sum: Rf {baseline_rf:.2f}% + fundamental {fund_contrib:+.2f}% "
+                f"(0.35 x (ROE {roe_txt} - Rf) + 0.08 x (health - 50)) + technical {tech_contrib:+.2f}% "
+                f"(0.35 x short-term) + market {market_contrib:+.2f}% + news {news_contrib:+.2f}% "
+                f"+ risk {risk_penalty:+.2f}%. Not validated out-of-sample."
+            ),
+        )
+
+        # 2. Medium-term: half short-term drift extrapolated, half long-term pro-rated
+        mt_ret = round(0.5 * (st_ret / 20.0 * 60.0) + 0.5 * (lt_ret / 252.0 * 60.0), 2)
+        medium_term = ExpectedReturnHorizon(
+            horizon_label="MEDIUM_TERM",
+            horizon_days=60,
+            expected_return_pct=mt_ret,
+            primary_anchor="Blend of short-term forecast drift and long-term estimate",
+            confidence=round(float(np.clip((short_term.confidence + lt_conf) / 2.0, 0.10, 0.90)), 2),
+            uncertainty_range_lower=round(mt_ret - historical_metrics.volatility_60d * 0.5, 2),
+            uncertainty_range_upper=round(mt_ret + historical_metrics.volatility_60d * 0.5, 2),
+            methodology="0.5 x (short-term return x 60/20) + 0.5 x (long-term return x 60/252).",
         )
 
         return MultiHorizonExpectedReturn(

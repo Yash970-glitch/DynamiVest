@@ -10,7 +10,9 @@ from typing import Dict, Any, Optional, Tuple, List
 import pandas as pd
 import numpy as np
 
+from datetime import date
 from backend.database.connection import get_connection
+from backend.agents.common.point_in_time import effective_as_of, financials_available_sql
 from backend.agents.fundamental.schema import (
     MarketAndSectorComparison,
     DataDiagnosticRequest,
@@ -42,6 +44,7 @@ class MarketSectorBenchmarkEngine:
         target_pat_margin: Optional[float],
         target_rev_growth: Optional[float],
         target_pe: Optional[float],
+        as_of_date: Optional[date] = None,
     ) -> Tuple[MarketAndSectorComparison, List[DataDiagnosticRequest]]:
         """
         Pull aggregate sector and universe medians to establish macro context.
@@ -60,11 +63,11 @@ class MarketSectorBenchmarkEngine:
                   AND (ff.company_id, ff.period_end_date) IN (
                       SELECT company_id, MAX(period_end_date)
                       FROM fundamental_features
-                      WHERE period_type = 'annual'
+                      WHERE period_type = 'annual' AND {avail}
                       GROUP BY company_id
                   );
-            """
-            cursor.execute(query)
+            """.format(avail=financials_available_sql("period_end_date"))
+            cursor.execute(query, (effective_as_of(as_of_date),))
             rows = cursor.fetchall()
             cols = [desc[0] for desc in cursor.description]
 
@@ -94,6 +97,7 @@ class MarketSectorBenchmarkEngine:
         target_pat_margin: Optional[float],
         target_rev_growth: Optional[float],
         target_pe: Optional[float],
+        as_of_date: Optional[date] = None,
     ) -> Tuple[MarketAndSectorComparison, List[DataDiagnosticRequest]]:
         """
         Compute comparative metrics from a universe DataFrame with rigorous percentage point labels.

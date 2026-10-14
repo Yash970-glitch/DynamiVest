@@ -100,7 +100,9 @@ The specialist agents communicate through a shared blackboard pattern implemente
   * When an agent needs a dataset that is not yet ready, it publishes a request.
   * If another agent has already requested the exact same dataset, the request is joined and deduplicated, preventing multiple concurrent fetches for the same ticker.
 * **Point-in-Time Integrity**:
-  * All queries enforce `as_of_date <= requested_evaluation_date` to prevent look-ahead bias.
+  * Every agent takes `as_of_date`. Prices, features and index data are filtered to candles on or before it.
+  * Financial statements are used only once filed: `result_date` when known, otherwise period end + 60 days (annual) or + 45 days (quarterly), per SEBI LODR. See `backend/agents/common/point_in_time.py`.
+  * Evidence-store reuse for a historical date only matches snapshots tagged with the same `pit_as_of`.
 
 ---
 

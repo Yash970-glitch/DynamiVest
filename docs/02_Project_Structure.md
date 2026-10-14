@@ -48,7 +48,7 @@ Contains the specialist intelligence agents and the portfolio management agent.
 * **`technical/`**: Analyzes market structure, price trends, and multi-timeframe price behavior.
   * `agent.py`: Main technical analysis orchestrator.
   * `deterministic.py`: Computes RSI, MACD, Moving Averages, Bollinger Bands, and ADX.
-  * `kronos_engine.py`: Machine-learning pattern forecasting engine.
+  * `baseline_forecaster.py`: GBM statistical baseline price forecaster (Kronos is not integrated).
   * `market_structure.py`: Identifies support/resistance levels and trend stages.
   * `evaluator.py`: Backtests and evaluates technical forecast accuracy.
 

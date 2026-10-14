@@ -22,6 +22,9 @@ from backend.agents.common.evidence_store import AgentEvidenceStore
 from backend.agents.common.data_availability import DataAvailabilityService
 from backend.agents.common.data_request_manager import DataRequestManager
 from backend.providers.rbi.gsec_client import RBIGSecClient
+from backend.agents.common.point_in_time import effective_as_of, financials_available_sql
+from backend.agents.common.sector_index_map import map_sector_to_index
+from backend.agents.common.symbol_resolver import resolve_company
 
 from backend.agents.risk_reward.schema import (
     RiskFreeRateReference,
@@ -66,36 +69,25 @@ class RiskRewardAgent:
         """
         self._ensure_connection()
         clean_sym = symbol.strip().upper()
+        pit_date = effective_as_of(as_of_date)
 
         cursor = self.connection.cursor()
         try:
             # 1. Resolve Company Details
-            cursor.execute(
-                """
-                SELECT c.company_id, c.symbol, c.company_name, s.sector_name
-                FROM companies c
-                LEFT JOIN sectors s ON c.sector_id = s.sector_id
-                WHERE UPPER(c.symbol) = %s 
-                   OR c.symbol ILIKE %s
-                   OR c.company_name ILIKE %s
-                   OR REPLACE(c.company_name, ' ', '') ILIKE %s
-                LIMIT 1;
-                """,
-                (clean_sym, f"%{clean_sym}%", f"%{clean_sym}%", f"%{clean_sym}%"),
-            )
-            c_row = cursor.fetchone()
-            if not c_row:
+            resolved = resolve_company(self.connection, clean_sym)
+            if resolved is None:
                 logger.warning("Company '%s' not found in database.", clean_sym)
                 return None
 
-            company_id, resolved_sym, company_name, sector_name = c_row
-            sector_name = sector_name or "General"
+            company_id, resolved_sym, company_name = resolved.company_id, resolved.symbol, resolved.company_name
+            sector_name = resolved.sector_name or "General"
 
             # 2. Fetch Multi-Agent Evidence Bundle from Evidence Store (<10ms lookup)
             bundle = self.evidence_store.get_latest_bundle(
                 entity_id=resolved_sym,
                 agents=["FUNDAMENTAL", "TECHNICAL", "NEWS", "MARKET_INTELLIGENCE"],
                 max_age_days=10 if not force_evidence_refresh else 0,
+                as_of_date=as_of_date,
             )
 
             # Auto-Orchestration: Trigger missing specialist evidence on-demand if enabled
@@ -116,11 +108,12 @@ class RiskRewardAgent:
             cursor.execute(
                 """
                 SELECT candle_datetime, open_price, high_price, low_price, close_price, volume
-                FROM price_history
+                FROM price_history_clean
                 WHERE company_id = %s AND timeframe = '1d'
+                  AND (candle_datetime AT TIME ZONE 'Asia/Kolkata')::date <= %s
                 ORDER BY candle_datetime ASC;
                 """,
-                (company_id,),
+                (company_id, pit_date),
             )
             price_rows = cursor.fetchall()
             if not price_rows or len(price_rows) < 20:
@@ -132,13 +125,6 @@ class RiskRewardAgent:
                 columns=["candle_datetime", "open_price", "high_price", "low_price", "close_price", "volume"],
             )
 
-            # Filter as-of date if specified (Leakage prevention)
-            if as_of_date is not None:
-                as_of_ts = pd.Timestamp(as_of_date)
-                df_prices = df_prices[df_prices["candle_datetime"] <= as_of_ts]
-                if len(df_prices) < 20:
-                    return None
-
             latest_price_date = pd.to_datetime(df_prices["candle_datetime"].iloc[-1]).date()
 
             # 4. Load NIFTY 50 & Sector Benchmark Prices from index_price_history
@@ -148,14 +134,16 @@ class RiskRewardAgent:
                 FROM index_price_history p
                 JOIN market_indexes i ON p.index_id = i.index_id
                 WHERE i.index_symbol IN ('NIF50', 'NIFTY50', 'NIFTY 50')
+                  AND (p.candle_datetime AT TIME ZONE 'Asia/Kolkata')::date <= %s
                 ORDER BY p.candle_datetime ASC;
-                """
+                """,
+                (pit_date,),
             )
             bench_rows = cursor.fetchall()
             df_bench = pd.DataFrame(bench_rows, columns=["candle_datetime", "close_price"]) if bench_rows else None
 
             # Sector index lookup
-            sec_symbol = self._map_sector_to_index_symbol(sector_name)
+            sec_symbol = map_sector_to_index(sector_name)
             df_sector = None
             if sec_symbol:
                 cursor.execute(
@@ -164,9 +152,10 @@ class RiskRewardAgent:
                     FROM index_price_history p
                     JOIN market_indexes i ON p.index_id = i.index_id
                     WHERE i.index_symbol = %s
+                      AND (p.candle_datetime AT TIME ZONE 'Asia/Kolkata')::date <= %s
                     ORDER BY p.candle_datetime ASC;
                     """,
-                    (sec_symbol,),
+                    (sec_symbol, pit_date),
                 )
                 sec_rows = cursor.fetchall()
                 if sec_rows:
@@ -185,6 +174,7 @@ class RiskRewardAgent:
             historical_risk = self.risk_engine.compute_historical_risk(
                 df_prices=df_prices,
                 df_benchmark=df_bench,
+                df_sector=df_sector,
                 risk_free_rate_pct=rf_pct,
             )
             risk_profile = self.risk_engine.evaluate_risk_profile(
@@ -245,14 +235,24 @@ class RiskRewardAgent:
             )
 
             # 9. Scan Peer Opportunities (Same Sector Alternatives with Equal/Superior Risk-Reward)
-            peer_records = self._fetch_sector_peer_metrics(cursor, company_id, sector_name)
+            # Peers and the current stock are compared on the same basis
+            # (Rf + ROE spread + volatility penalty), never on two different formulas.
+            peer_records = self._fetch_sector_peer_metrics(
+                cursor, company_id, sector_name, pit_date, rf_pct, df_bench
+            )
+            current_comparable_er = self.return_engine.comparable_long_term_return(
+                roe=self.return_engine.extract_roe(fund_ev),
+                health_score=None,
+                risk_free_rate_pct=rf_pct,
+                volatility_252d=historical_risk.volatility_252d,
+            )
             superior_alternatives = self.synthesis_engine.find_superior_opportunities(
                 current_symbol=resolved_sym,
                 current_sector=sector_name,
-                current_er=multi_horizon.long_term_12m.expected_return_pct,
+                current_er=current_comparable_er,
                 current_beta=historical_risk.beta_nifty50,
                 current_vol=historical_risk.volatility_252d,
-                current_sortino=risk_adjusted_metrics.sortino_ratio,
+                current_sortino=round((current_comparable_er - rf_pct) / max(historical_risk.downside_deviation, 1.0), 2),
                 peer_records=peer_records,
             )
 
@@ -264,19 +264,25 @@ class RiskRewardAgent:
                 warnings.append("Technical specialist evidence not cached; using baseline momentum model.")
             if not news_ev:
                 warnings.append("News catalyst stream not active for security; event adjustment omitted.")
+            if not market_ev:
+                warnings.append("Market regime evidence unavailable; market contribution set to zero.")
+            if sec_symbol is None or df_sector is None:
+                warnings.append(f"No sector index mapped for '{sector_name}'; sector beta omitted.")
+            warnings.append("Expected returns and scenario probabilities are heuristic and not validated out-of-sample.")
 
             evidence_refs = {
                 "fundamental_analysis_id": (bundle.get("FUNDAMENTAL") or {}).get("analysis_id"),
                 "technical_analysis_id": (bundle.get("TECHNICAL") or {}).get("analysis_id"),
                 "news_analysis_id": (bundle.get("NEWS") or {}).get("analysis_id"),
                 "market_analysis_id": (bundle.get("MARKET_INTELLIGENCE") or {}).get("analysis_id"),
+                "sector_index": sec_symbol,
                 "price_history_candles": len(df_prices),
                 "rbi_gsec_rate": rf_pct,
             }
 
             # Overall Confidence Score
             f_conf = fund_ev.get("scorecard", {}).get("overall_fundamental_score", 70.0) / 100.0 if fund_ev else 0.60
-            t_conf = tech_ev.get("kronos_forecast", {}).get("uncertainty_score", 0.40) if tech_ev else 0.40
+            t_conf = tech_ev.get("price_forecast", {}).get("uncertainty_score", 0.40) if tech_ev else 0.40
             t_conf_inv = 1.0 - t_conf
             conf_score = round(float(np.clip((f_conf * 0.4 + t_conf_inv * 0.4 + 0.20), 0.50, 0.95)), 2)
 
@@ -316,6 +322,7 @@ class RiskRewardAgent:
                     agent_version="1.0",
                     confidence_score=conf_score,
                     input_lineage=evidence_refs,
+                    pit_as_of=as_of_date,
                 )
             except Exception as ex:
                 logger.warning("Failed persisting Risk & Reward report to evidence store: %s", ex)
@@ -366,15 +373,15 @@ class RiskRewardAgent:
                 if agent_name == "FUNDAMENTAL":
                     from backend.agents.fundamental.agent import FundamentalAnalysisAgent
                     f_agent = FundamentalAnalysisAgent(connection=self.connection)
-                    f_agent.analyze(symbol=symbol)
+                    f_agent.analyze(symbol=symbol, as_of_date=as_of_date)
                 elif agent_name == "TECHNICAL":
                     from backend.agents.technical.agent import TechnicalAnalysisAgent
                     t_agent = TechnicalAnalysisAgent(connection=self.connection)
-                    t_agent.analyze(symbol=symbol)
+                    t_agent.analyze(symbol=symbol, as_of_date=as_of_date)
                 elif agent_name == "NEWS":
                     from backend.agents.news.service import NewsIntelligenceService
                     n_service = NewsIntelligenceService()
-                    n_service.get_company_news(symbol=symbol)
+                    n_service.get_company_news(symbol=symbol, as_of_date=as_of_date)
                 elif agent_name == "MARKET_INTELLIGENCE":
                     from backend.agents.market_sentiment.agent import MarketSentimentAgent
                     m_agent = MarketSentimentAgent()
@@ -406,81 +413,83 @@ class RiskRewardAgent:
             entity_id=symbol,
             agents=["FUNDAMENTAL", "TECHNICAL", "NEWS", "MARKET_INTELLIGENCE"],
             max_age_days=10,
+            as_of_date=as_of_date,
         )
 
-    def _fetch_sector_peer_metrics(self, cursor, exclude_company_id: int, sector_name: str) -> List[Dict[str, Any]]:
-        """Retrieves comparative metrics for sector peers to find superior opportunities."""
+    def _fetch_sector_peer_metrics(
+        self,
+        cursor,
+        exclude_company_id: int,
+        sector_name: str,
+        pit_date: date,
+        rf_pct: float,
+        df_bench: Optional[pd.DataFrame],
+    ) -> List[Dict[str, Any]]:
+        """
+        Comparable metrics for sector peers, point-in-time: ROE from the latest
+        filed annual statement, beta and volatility from the trailing 252 sessions.
+        """
         try:
             cursor.execute(
                 """
-                SELECT c.symbol, c.company_name, tf.volatility_20d, ff.roe
+                SELECT c.company_id, c.symbol, c.company_name, ff.roe
                 FROM companies c
-                LEFT JOIN sectors s ON c.sector_id = s.sector_id
+                JOIN sectors s ON c.sector_id = s.sector_id
                 LEFT JOIN LATERAL (
-                    SELECT volatility_20d
-                    FROM technical_features 
-                    WHERE company_id = c.company_id 
-                    ORDER BY feature_datetime DESC LIMIT 1
-                ) tf ON true
-                LEFT JOIN LATERAL (
-                    SELECT roe 
-                    FROM fundamental_features 
-                    WHERE company_id = c.company_id 
+                    SELECT roe
+                    FROM fundamental_features
+                    WHERE company_id = c.company_id AND period_type = 'annual' AND {avail}
                     ORDER BY period_end_date DESC LIMIT 1
                 ) ff ON true
                 WHERE c.company_id != %s AND s.sector_name = %s
-                LIMIT 10;
-                """,
-                (exclude_company_id, sector_name),
+                ORDER BY c.symbol
+                LIMIT 15;
+                """.format(avail=financials_available_sql("period_end_date")),
+                (pit_date, exclude_company_id, sector_name),
             )
             rows = cursor.fetchall()
             peers = []
-            for r in rows:
-                vol = float(r[2]) * 100.0 if (r[2] is not None and float(r[2]) < 2.0) else (float(r[2]) if r[2] is not None else 22.0)
-                beta = 1.0
-                roe = float(r[3]) if r[3] is not None else 0.16
-                er_est = round(float(np.clip(roe * 100.0 * 0.4 + 6.0, 8.0, 24.0)), 2)
-                sortino_est = round((er_est - 7.14) / max(vol * 0.7, 1.0), 2)
+            for peer_id, p_sym, p_name, p_roe in rows:
+                cursor.execute(
+                    """
+                    SELECT candle_datetime, close_price, volume
+                    FROM price_history_clean
+                    WHERE company_id = %s AND timeframe = '1d'
+                      AND (candle_datetime AT TIME ZONE 'Asia/Kolkata')::date <= %s
+                    ORDER BY candle_datetime DESC
+                    LIMIT 253;
+                    """,
+                    (peer_id, pit_date),
+                )
+                prows = cursor.fetchall()
+                if len(prows) < 60:
+                    continue
+                df_p = pd.DataFrame(prows[::-1], columns=["candle_datetime", "close_price", "volume"])
+                try:
+                    hm = self.risk_engine.compute_historical_risk(
+                        df_prices=df_p, df_benchmark=df_bench, risk_free_rate_pct=rf_pct
+                    )
+                except Exception:
+                    continue
+                roe = float(p_roe) if p_roe is not None else None
+                er_est = self.return_engine.comparable_long_term_return(
+                    roe=roe, health_score=None, risk_free_rate_pct=rf_pct, volatility_252d=hm.volatility_252d
+                )
+                sortino_est = round((er_est - rf_pct) / max(hm.downside_deviation, 1.0), 2)
                 peers.append({
-                    "symbol": r[0],
-                    "company_name": r[1],
+                    "symbol": p_sym,
+                    "company_name": p_name,
                     "sector_name": sector_name,
                     "expected_return_12m": er_est,
-                    "beta": beta,
-                    "volatility": vol,
+                    "beta": hm.beta_nifty50,
+                    "volatility": hm.volatility_252d,
                     "sortino_ratio": sortino_est,
                 })
             return peers
         except Exception as e:
             logger.debug("Failed fetching sector peer metrics: %s", e)
+            self.connection.rollback()
             return []
-    @staticmethod
-    def _map_sector_to_index_symbol(sector_name: str) -> Optional[str]:
-        """Maps sector names to corresponding sector benchmark index symbols."""
-        if not sector_name:
-            return None
-        s_low = sector_name.lower()
-        if any(k in s_low for k in ["it", "software", "technology", "computer"]):
-            return "NIFIT"
-        elif any(k in s_low for k in ["bank", "banking"]):
-            return "NIFBAN"
-        elif any(k in s_low for k in ["financial", "finance"]):
-            return "NIFFINSER"
-        elif any(k in s_low for k in ["auto", "automotive", "motor"]):
-            return "NIFAUT"
-        elif any(k in s_low for k in ["pharma", "health", "biotech"]):
-            return "NIFPHA"
-        elif any(k in s_low for k in ["fmcg", "consumer goods", "food"]):
-            return "NIFFMC"
-        elif any(k in s_low for k in ["metal", "steel", "mining"]):
-            return "NIFMET"
-        elif any(k in s_low for k in ["oil", "gas", "petroleum"]):
-            return "NIFOILGAS"
-        elif any(k in s_low for k in ["energy", "power"]):
-            return "NIFENE"
-        elif any(k in s_low for k in ["realty", "real estate"]):
-            return "NIFREA"
-        return None
 
     def close(self):
         if not self._external_conn and self.connection:

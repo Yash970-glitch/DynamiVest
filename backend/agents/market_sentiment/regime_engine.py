@@ -200,6 +200,7 @@ class MarketRegimeEngine:
             "realized_vol_20d_annualized": round(realized_vol_20d, 1),
             "usdinr_20d_return_pct": round(usdinr_20d_ret, 2),
             "crude_oil_20d_return_pct": round(crude_20d_ret, 2),
+            "transition_probability_method": "Heuristic table keyed on regime and health; not estimated from historical regime frequencies.",
         }
 
         return MarketRegimeState(
