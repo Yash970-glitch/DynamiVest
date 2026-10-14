@@ -12,6 +12,7 @@ from backend.api.routes.health import router as health_router
 from backend.api.routes.analysis import router as analysis_router
 from backend.api.routes.portfolio import router as portfolio_router
 from backend.api.routes.runs import router as runs_router
+from backend.api.routes.insights import router as insights_router
 
 app = FastAPI(
     title="DynamiVest AI Portfolio Management API",
@@ -58,6 +59,7 @@ app.include_router(health_router, prefix="/api/v1")
 app.include_router(analysis_router, prefix="/api/v1")
 app.include_router(portfolio_router, prefix="/api/v1")
 app.include_router(runs_router, prefix="/api/v1")
+app.include_router(insights_router, prefix="/api/v1")
 
 
 @app.get("/", tags=["Root"])

@@ -231,3 +231,31 @@ class TestPriceQuality(unittest.TestCase):
     def test_clean_series_untouched(self):
         from backend.etl.price_quality import plan_actions
         self.assertEqual(plan_actions(self._df([100, 105, 98, 110, 120])), [])
+
+
+class TestLiveLookupIgnoresPointInTimeSnapshots(unittest.TestCase):
+    """A historical run saved after a live run must not be served to live analyses."""
+
+    def setUp(self):
+        from backend.database.connection import get_connection
+        try:
+            self.conn = get_connection()
+        except Exception as ex:  # pragma: no cover
+            self.skipTest(f"Database unavailable: {ex}")
+
+    def tearDown(self):
+        cur = self.conn.cursor()
+        cur.execute("DELETE FROM agent_analyses WHERE entity_id = 'ZZPITTEST'")
+        self.conn.commit()
+        cur.close()
+        self.conn.close()
+
+    def test_live_and_pit_lookups_are_separate(self):
+        from backend.agents.common.evidence_store import AgentEvidenceStore
+        store = AgentEvidenceStore(connection=self.conn)
+        live_id = store.save_analysis("ZZPITTEST", "TECHNICAL", {"v": "live"}, date(2026, 8, 28), entity_type="TEST")
+        pit_id = store.save_analysis("ZZPITTEST", "TECHNICAL", {"v": "pit"}, date(2025, 3, 3), entity_type="TEST",
+                                     pit_as_of=date(2025, 3, 3))
+        self.assertEqual(store.get_latest_analysis("ZZPITTEST", "TECHNICAL", "TEST")["analysis_id"], live_id)
+        self.assertEqual(store.get_latest_analysis("ZZPITTEST", "TECHNICAL", "TEST", as_of_date=date(2025, 3, 3))["analysis_id"], pit_id)
+        self.assertIsNone(store.get_latest_analysis("ZZPITTEST", "TECHNICAL", "TEST", as_of_date=date(2025, 3, 4)))

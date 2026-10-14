@@ -172,11 +172,16 @@ class AgentEvidenceStore:
                     structured_output,
                     input_lineage,
                     created_at
-                FROM latest_agent_analyses
+                FROM agent_analyses
                 WHERE entity_type = %s 
                   AND entity_id = %s 
-                  AND agent_type = %s;
+                  AND agent_type = %s
+                  AND status = 'COMPLETED'
+                  AND (input_lineage->>'pit_as_of') IS NULL
+                ORDER BY analysis_timestamp DESC
+                LIMIT 1;
                 """
+            # Live lookups never reuse snapshots from historical (point-in-time) runs
             params: tuple = (norm_entity_type, norm_entity_id, norm_agent_type)
             if as_of_date is not None:
                 query = """
@@ -277,6 +282,32 @@ class AgentEvidenceStore:
             )
 
         return bundle
+
+    def get_analysis(self, analysis_id: int) -> Optional[Dict[str, Any]]:
+        """One snapshot by id (used to resolve citations)."""
+        self._ensure_connection()
+        cursor = self.connection.cursor()
+        try:
+            cursor.execute(
+                """
+                SELECT analysis_id, entity_type, entity_id, company_id, agent_type, agent_version,
+                       analysis_timestamp, data_as_of, confidence_score, structured_output, input_lineage
+                FROM agent_analyses WHERE analysis_id = %s
+                """,
+                (analysis_id,),
+            )
+            r = cursor.fetchone()
+            if not r:
+                return None
+            return {
+                "analysis_id": r[0], "entity_type": r[1], "entity_id": r[2], "company_id": r[3],
+                "agent_type": r[4], "agent_version": r[5], "analysis_timestamp": r[6], "data_as_of": r[7],
+                "confidence_score": float(r[8]) if r[8] is not None else None,
+                "structured_output": r[9] if isinstance(r[9], dict) else json.loads(r[9]),
+                "input_lineage": r[10] if isinstance(r[10], dict) else json.loads(r[10] or "{}"),
+            }
+        finally:
+            cursor.close()
 
     def get_historical_analyses(
         self,
