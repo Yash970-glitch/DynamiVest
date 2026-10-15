@@ -17,6 +17,7 @@ from backend.api.routes.runs import router as runs_router
 from backend.api.routes.insights import router as insights_router
 from backend.api.routes.dashboard import router as dashboard_router, start_feed_refresher
 from backend.api.routes.fundamentals import router as fundamentals_router
+from backend.api.routes.technicals import router as technicals_router
 
 app = FastAPI(
     title="DynamiVest AI Portfolio Management API",
@@ -74,6 +75,7 @@ app.include_router(runs_router, prefix="/api/v1")
 app.include_router(insights_router, prefix="/api/v1")
 app.include_router(dashboard_router, prefix="/api/v1")
 app.include_router(fundamentals_router, prefix="/api/v1")
+app.include_router(technicals_router, prefix="/api/v1")
 
 
 @app.on_event("startup")
@@ -83,6 +85,15 @@ def _start_news_refresher():
     # DYNAMIVEST_NEWS_AUTOREFRESH=0 or from the app's Settings page.
     enabled = os.getenv("DYNAMIVEST_NEWS_AUTOREFRESH", "1") not in ("0", "false", "no")
     start_feed_refresher(enabled, int(os.getenv("DYNAMIVEST_NEWS_REFRESH_MINUTES", "10")))
+
+
+@app.on_event("startup")
+def _warm_technical_scan():
+    # The scanner's setup history covers every stored feature row; build it once in the background.
+    import threading
+    from backend.api.routes.technicals import _frame
+
+    threading.Thread(target=lambda: _frame(), name="technical-scan-warmup", daemon=True).start()
 
 
 @app.get("/", tags=["Root"])

@@ -1,10 +1,11 @@
 // App shell: intro animation, sidebar navigation, hash router, global search, freshness chip, clock.
-import { api, cached, esc, num, pct, cls, fmtDate, h, icon, settings, applyTheme, countUp, LOGO } from "./util.js";
+import { api, cached, esc, num, pct, cls, fmtDate, ago, h, icon, settings, applyTheme, countUp, LOGO } from "./util.js";
 import * as home from "./pages/home.js";
 import * as indices from "./pages/indices.js";
 import * as settingsPage from "./pages/settings.js";
 import { hub, placeholder, newsPage, MODULES } from "./pages/modules.js";
 import * as fundamental from "./pages/fundamental.js";
+import * as technical from "./pages/technical.js";
 
 applyTheme();
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyTheme);
@@ -120,7 +121,7 @@ const NAV = [
   { href: "#/news", icon: "news", label: "News", match: "news" },
   { href: "#/m/screener", icon: "screener", label: "Screener", match: "m/screener", soon: true },
   { section: "Specialist agents" },
-  ...MODULES.filter((m) => m.specialist).map((m) => ({ href: `#/m/${m.id}`, icon: m.icon, label: m.label, match: `m/${m.id}`, soon: m.id !== "fundamental" })),
+  ...MODULES.filter((m) => m.specialist).map((m) => ({ href: `#/m/${m.id}`, icon: m.icon, label: m.label, match: `m/${m.id}`, soon: !["fundamental", "technical"].includes(m.id) })),
   { section: "Decision agents" },
   ...MODULES.filter((m) => !m.specialist && m.id !== "screener").map((m) => ({ href: `#/m/${m.id}`, icon: m.icon, label: m.label, match: `m/${m.id}`, soon: true })),
 ];
@@ -147,6 +148,7 @@ function shell() {
       </header>
       <main class="content" id="view"></main>
     </div>
+    <footer class="statusbar"><span data-api>● connecting</span><span data-sb-dates></span><span class="sp"></span><span>End-of-day data · not live</span><span data-sb-clock></span></footer>
   </div>`);
   document.body.append(app);
   app.querySelector(".menu-btn").onclick = () => document.body.classList.toggle("nav-open");
@@ -156,11 +158,16 @@ function shell() {
   const tickClock = () => (clock.textContent = new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) + " IST");
   tickClock(); setInterval(tickClock, 30_000);
 
+  const sbClock = app.querySelector("[data-sb-clock]");
+  const tickSb = () => (sbClock.textContent = new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" }) + " IST");
+  tickSb(); setInterval(tickSb, 1000);
   api("/dashboard/freshness").then((f) => {
+    app.querySelector("[data-api]").innerHTML = '<span class="ok">●</span> API online';
+    app.querySelector("[data-sb-dates]").textContent = `IDX ${f.index_prices} · EQ ${f.stock_prices} · NEWS ${ago(f.news)} · ${f.companies} cos`;
     const chip = app.querySelector("[data-fresh]");
     chip.querySelector(".txt").innerHTML = `End-of-day data · Indices ${fmtDate(f.index_prices, { day: "numeric", month: "short" })} · Stocks ${fmtDate(f.stock_prices, { day: "numeric", month: "short" })}`;
     chip.title = `Not live. Index closes run to ${fmtDate(f.index_prices)}, stock closes to ${fmtDate(f.stock_prices)}. News last stored ${new Date(f.news).toLocaleString("en-IN")}.`;
-  }).catch(() => { app.querySelector("[data-fresh] .txt").textContent = "API unreachable"; });
+  }).catch(() => { app.querySelector("[data-fresh] .txt").textContent = "API unreachable"; app.querySelector("[data-api]").innerHTML = '<span class="down">●</span> API offline'; });
 
   setupSearch(app.querySelector(".search"));
   return app;
@@ -220,6 +227,7 @@ async function route() {
   let params = parts.slice(1);
   // Agent pages that have been designed replace their placeholder.
   if (key === "m" && params[0] === "fundamental") { page = fundamental; params = params.slice(1); }
+  if (key === "m" && params[0] === "technical") { page = technical; params = params.slice(1); }
   if (current && current.destroy) current.destroy();
   current = null;
   const view = document.getElementById("view");

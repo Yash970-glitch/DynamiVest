@@ -60,7 +60,7 @@ export const hub = {
       { id: "news", label: "News", icon: "news", blurb: "Headlines and exchange filings as they reach the database.", href: "#/news" },
     ];
     wrap.querySelector("[data-cards]").innerHTML =
-      MODULES.map((m) => hcard(m, data, `#/m/${m.id}`, m.id === "fundamental")).join("") +
+      MODULES.map((m) => hcard(m, data, `#/m/${m.id}`, ["fundamental", "technical"].includes(m.id))).join("") +
       extra.map((m) => `<a class="hcard" href="${m.href}"><div class="ic">${icon(m.icon)}</div><h3>${m.label}</h3><p>${m.blurb}</p><div class="facts"><div><b>Open</b>ready now</div></div></a>`).join("");
   },
 };
