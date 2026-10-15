@@ -34,4 +34,10 @@ class TestTechnicals(unittest.TestCase):
         self.assertGreater(len(j["candles"]), 200)
         self.assertIn("market_structure", j["agent"]["output"])
         self.assertIn("rank", j["setup_history"])
+        proj = j["projection"]
+        self.assertEqual(len(proj["median"]), 21)  # day 0 plus 20 trading days
+        self.assertEqual(proj["median"][0], 0.0)
+        # same episodes the agent found, in the same order
+        agent_dates = [m["historical_date"] for m in j["agent"]["output"]["pattern_relationship"]["top_historical_matches"]]
+        self.assertEqual([e["date"] for e in proj["episodes"][:len(agent_dates)]], agent_dates)
         self.assertEqual(self.client.get("/api/v1/technicals/NOPE123").status_code, 404)

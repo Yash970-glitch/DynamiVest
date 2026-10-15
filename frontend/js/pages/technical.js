@@ -120,265 +120,389 @@ async function scanner(view) {
 }
 
 // ------------------------------------------------------------------ stock workspace chart
+function aggregate(candles, iv) {
+  if (iv === "D") return candles;
+  const key = (d) => {
+    if (iv === "M") return d.slice(0, 7);
+    const x = new Date(d + "T00:00:00Z");
+    x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7));
+    return x.toISOString().slice(0, 10);
+  };
+  const out = [];
+  let cur = null, k = null;
+  for (const c of candles) {
+    const kk = key(c.d);
+    if (kk !== k) { if (cur) out.push(cur); k = kk; cur = { ...c, v: c.v || 0 }; }
+    else { cur.h = Math.max(cur.h, c.h); cur.l = Math.min(cur.l, c.l); cur.c = c.c; cur.v += c.v || 0; }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+const alpha = (hex, a) => {
+  const x = hex.replace("#", "");
+  if (x.length !== 6) return hex;
+  return `rgba(${parseInt(x.slice(0, 2), 16)}, ${parseInt(x.slice(2, 4), 16)}, ${parseInt(x.slice(4, 6), 16)}, ${a})`;
+};
+
 class TechChart {
   constructor(box, d) {
     this.box = box; this.d = d;
+    this.iv = "D";
+    this.layers = { levels: true, projection: true, paths: false, analogs: true, ema: true, band: false };
     this.legend = h(`<div class="chart-legend"></div>`);
     box.append(this.legend);
     this.chart = createChart(box, {
       autoSize: true, crosshair: { mode: CrosshairMode.Normal },
       layout: { background: { type: "solid", color: "transparent" }, textColor: css("--muted"), fontFamily: css("--font"), fontSize: 11 },
       grid: { vertLines: { color: css("--grid") }, horzLines: { color: css("--grid") } },
-      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.2 } },
-      timeScale: { borderVisible: false, rightOffset: 4, barSpacing: 7, minBarSpacing: 2 },
+      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.18 } },
+      timeScale: { borderVisible: false, rightOffset: 6, barSpacing: 7, minBarSpacing: 2 },
       localization: { priceFormatter: (p) => num(p, 2) },
     });
-    const up = css("--up"), dn = css("--down");
-    this.up = up; this.dn = dn;
-    this.candles = this.chart.addCandlestickSeries({ upColor: up, downColor: dn, borderUpColor: up, borderDownColor: dn, wickUpColor: up, wickDownColor: dn });
-    this.candles.setData(d.candles.map((c) => ({ time: c.d, open: c.o, high: c.h, low: c.l, close: c.c })));
+    this.up = css("--up"); this.dn = css("--down"); this.acc = css("--accent"); this.muted = css("--muted");
+    this.candles = this.chart.addCandlestickSeries({ upColor: this.up, downColor: this.dn, borderUpColor: this.up, borderDownColor: this.dn, wickUpColor: this.up, wickDownColor: this.dn, priceLineVisible: false });
     this.vol = this.chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
-    this.chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.84, bottom: 0 }, visible: false });
-    this.vol.setData(d.candles.map((c) => ({ time: c.d, value: c.v || 0, color: (c.c >= c.o ? up : dn) + "50" })));
-    const closes = d.candles.map((c) => c.c);
+    this.chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.86, bottom: 0 }, visible: false });
     this.ema = {};
-    for (const [span, col] of [[20, "#f5b041"], [50, "#5b8cff"], [200, "#c084fc"]]) {
-      const s = this.chart.addLineSeries({ color: col, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+    for (const [span, col] of [[20, "#e3b341"], [50, "#4c8dff"], [200, "#b07cff"]])
+      this.ema[span] = this.chart.addLineSeries({ color: alpha(col, 0.85), lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+    const line = (color, width, opts = {}) => this.chart.addLineSeries({ color, lineWidth: width, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...opts });
+    this.proj = line(this.acc, 2, { lastValueVisible: true, title: "Projection", crosshairMarkerVisible: true });
+    this.projHi = line(alpha(this.acc, 0.35), 1);
+    this.projLo = line(alpha(this.acc, 0.35), 1);
+    this.ghosts = Array.from({ length: 15 }, () => line(alpha(this.acc, 0.16), 1));
+    this.bandHi = line(alpha(this.muted, 0.5), 1, { lineStyle: LineStyle.Dashed });
+    this.bandLo = line(alpha(this.muted, 0.5), 1, { lineStyle: LineStyle.Dashed });
+    this.levelLines = [];
+    this.chart.subscribeCrosshairMove((p) => this._legend(p));
+    this.render();
+    this.range("1Y");
+  }
+
+  render() {
+    const d = this.d, data = aggregate(d.candles, this.iv);
+    this.data = data;
+    this.candles.setData(data.map((c) => ({ time: c.d, open: c.o, high: c.h, low: c.l, close: c.c })));
+    this.vol.setData(data.map((c) => ({ time: c.d, value: c.v || 0, color: alpha(c.c >= c.o ? this.up : this.dn, 0.28) })));
+    const closes = data.map((c) => c.c);
+    for (const span of [20, 50, 200]) {
       const k = 2 / (span + 1); let e = null;
-      s.setData(d.candles.map((c, i) => {
+      this.ema[span].setData(data.map((c, i) => {
         if (i < span - 1) return { time: c.d };
         e = e == null ? closes.slice(0, span).reduce((a, b) => a + b, 0) / span : c.c * k + e * (1 - k);
         return { time: c.d, value: e };
       }));
-      this.ema[span] = s;
+      this.ema[span].applyOptions({ visible: this.layers.ema });
     }
-    this.levelLines = [];
-    this.layers = { levels: true, forecast: true, analogs: true, ema: true };
-    this._forecast(); this._levels(); this._markers();
-    this.chart.subscribeCrosshairMove((p) => this._legend(p));
+    this._projection();
+    this._levels();
+    this._markers();
     this._legend(null);
-    this.range("1Y");
   }
-  _forecast() {
+
+  _future() {
+    // next business days: the agent's own forecast calendar
+    return ((this.d.agent.output.chart_data || {}).forecast_dates || []).filter((x) => x > this.d.candles[this.d.candles.length - 1].d);
+  }
+
+  _projection() {
+    const p = this.d.projection, last = this.d.candles[this.d.candles.length - 1], fut = this._future();
+    const daily = this.iv === "D";
+    const series = (arr) => (!daily || !arr ? [] : [{ time: last.d, value: last.c }, ...arr.slice(1).map((v, i) => (fut[i] ? { time: fut[i], value: last.c * (1 + v / 100) } : null)).filter(Boolean)]);
+    const on = this.layers.projection && p;
+    this.proj.setData(on ? series(p.median) : []);
+    this.projHi.setData(on ? series(p.p75) : []);
+    this.projLo.setData(on ? series(p.p25) : []);
+    this.ghosts.forEach((g, i) => g.setData(on && this.layers.paths && p.episodes[i] ? series(p.episodes[i].path) : []));
     const f = (this.d.agent.output.price_forecast || {}).forecast_path || [];
-    const last = this.d.candles[this.d.candles.length - 1];
-    const mk = (color, style, w) => this.chart.addLineSeries({ color, lineWidth: w, lineStyle: style, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
-    this.fc = [mk(css("--accent"), LineStyle.Solid, 2), mk(css("--accent"), LineStyle.Dashed, 1), mk(css("--accent"), LineStyle.Dashed, 1)];
-    const pts = (key) => [{ time: last.d, value: last.c }, ...f.filter((p) => p.forecast_date > last.d).map((p) => ({ time: p.forecast_date, value: p[key] }))];
-    this.fc[0].setData(pts("median_bound_50th")); this.fc[1].setData(pts("upper_bound_90th")); this.fc[2].setData(pts("lower_bound_10th"));
+    const band = (key) => (!daily || !this.layers.band ? [] : [{ time: last.d, value: last.c }, ...f.filter((x) => x.forecast_date > last.d).map((x) => ({ time: x.forecast_date, value: x[key] }))]);
+    this.bandHi.setData(band("upper_bound_90th"));
+    this.bandLo.setData(band("lower_bound_10th"));
   }
+
   _levels() {
+    this.levelLines.forEach((l) => this.candles.removePriceLine(l));
+    this.levelLines = [];
+    if (!this.layers.levels) return;
     const ms = this.d.agent.output.market_structure || {};
-    const add = (price, color, title, w, style = LineStyle.Solid) => this.levelLines.push(this.candles.createPriceLine({ price, color, lineWidth: w, lineStyle: style, axisLabelVisible: true, title }));
-    (ms.resistance_zones || []).forEach((z, i) => add((z.price_low + z.price_high) / 2, this.dn, `R${i + 1}`, z.significance_score >= 0.7 ? 2 : 1, z.level_type.startsWith("Major") ? LineStyle.Solid : LineStyle.Dashed));
-    (ms.support_zones || []).forEach((z, i) => add((z.price_low + z.price_high) / 2, this.up, `S${i + 1}`, z.significance_score >= 0.7 ? 2 : 1, z.level_type.startsWith("Major") ? LineStyle.Solid : LineStyle.Dashed));
-    if (ms.key_swing_high) add(ms.key_swing_high, css("--muted"), "Swing high", 1, LineStyle.Dotted);
-    if (ms.key_swing_low) add(ms.key_swing_low, css("--muted"), "Swing low", 1, LineStyle.Dotted);
+    const add = (price, color, title) => this.levelLines.push(this.candles.createPriceLine({ price, color, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, title }));
+    (ms.resistance_zones || []).forEach((z, i) => add((z.price_low + z.price_high) / 2, alpha(this.dn, z.significance_score >= 0.7 ? 0.55 : 0.3), `R${i + 1}`));
+    (ms.support_zones || []).forEach((z, i) => add((z.price_low + z.price_high) / 2, alpha(this.up, z.significance_score >= 0.7 ? 0.55 : 0.3), `S${i + 1}`));
   }
+
   _markers() {
     const pr = this.d.agent.output.pattern_relationship || {};
-    const dates = new Set(this.d.candles.map((c) => c.d));
-    const m = (pr.top_historical_matches || []).filter((x) => dates.has(x.historical_date)).map((x, i) => ({
-      time: x.historical_date, position: "belowBar", shape: "arrowUp", color: x.subsequent_20d_return >= 0 ? this.up : this.dn,
-      text: `A${i + 1} ${x.subsequent_20d_return >= 0 ? "+" : ""}${num(x.subsequent_20d_return * 100, 1)}%`,
-    })).sort((a, b) => (a.time < b.time ? -1 : 1));
-    this.candles.setMarkers(this.layers.analogs ? m : []);
+    if (!this.layers.analogs || this.iv !== "D") { this.candles.setMarkers([]); return; }
+    const dates = new Set(this.data.map((c) => c.d));
+    this.candles.setMarkers((pr.top_historical_matches || []).filter((x) => dates.has(x.historical_date)).map((x, i) => ({
+      time: x.historical_date, position: "belowBar", shape: "circle", size: 0.6, color: alpha(x.subsequent_20d_return >= 0 ? this.up : this.dn, 0.9),
+      text: `A${i + 1}`,
+    })).sort((a, b) => (a.time < b.time ? -1 : 1)));
   }
+
   toggle(layer) {
     this.layers[layer] = !this.layers[layer];
-    if (layer === "levels") { this.levelLines.forEach((l) => this.candles.removePriceLine(l)); this.levelLines = []; if (this.layers.levels) this._levels(); }
-    if (layer === "forecast") this.fc.forEach((s) => s.applyOptions({ visible: this.layers.forecast }));
-    if (layer === "analogs") this._markers();
     if (layer === "ema") Object.values(this.ema).forEach((s) => s.applyOptions({ visible: this.layers.ema }));
+    else if (layer === "levels") this._levels();
+    else if (layer === "analogs") this._markers();
+    else this._projection();
     return this.layers[layer];
   }
+
+  setInterval(iv) { this.iv = iv; this.render(); this.range(this._range || "1Y"); }
+
   range(r) {
-    const n = this.d.candles.length, days = { "3M": 63, "6M": 126, "1Y": 252, "2Y": 504, "5Y": 1260 }[r] || n;
-    this.chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - days), to: n + 24 });
+    this._range = r;
+    const days = { "1M": 31, "3M": 92, "6M": 183, "1Y": 366, "2Y": 731, "5Y": 1830 }[r];
+    const n = this.data.length, last = new Date(this.data[n - 1].d);
+    let i0 = 0;
+    if (days) { const from = new Date(last.getTime() - days * 864e5); i0 = Math.max(0, this.data.findIndex((c) => new Date(c.d) >= from)); }
+    const pad = this.iv === "D" ? 24 : 4;
+    const minBars = Math.ceil((this.box.clientWidth - 80) / 14); // keep candles readable on short ranges
+    const bars = Math.max(n - i0, Math.min(n, minBars - pad));
+    this.chart.timeScale().setVisibleLogicalRange({ from: n - bars, to: n + pad });
   }
+
   focus(date) {
-    const i = this.d.candles.findIndex((c) => c.d >= date);
-    if (i >= 0) this.chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, i - 60), to: i + 70 });
+    if (this.iv !== "D") this.setInterval("D");
+    const i = this.data.findIndex((c) => c.d >= date);
+    if (i >= 0) this.chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, i - 50), to: i + 60 });
   }
+
   _legend(p) {
-    const c = this.d.candles;
+    const c = this.data;
     let i = c.length - 1;
     if (p && p.logical != null && p.time) i = Math.max(0, Math.min(c.length - 1, Math.round(p.logical)));
     const x = c[i], pv = c[i - 1], ch = pv ? (x.c / pv.c - 1) * 100 : null;
-    this.legend.innerHTML = `<span class="iv">${esc(this.d.symbol)} · 1D</span><span>${fmtDate(x.d)}</span><span><i>O</i> ${num(x.o)}</span><span><i>H</i> ${num(x.h)}</span><span><i>L</i> ${num(x.l)}</span><span><i>C</i> ${num(x.c)}</span><span class="${cls(ch)}">${pct(ch)}</span>`;
+    this.legend.innerHTML = `<span class="iv">${esc(this.d.symbol)} · ${{ D: "1D", W: "1W", M: "1M" }[this.iv]}</span><span>${fmtDate(x.d)}</span><span><i>O</i> ${num(x.o)}</span><span><i>H</i> ${num(x.h)}</span><span><i>L</i> ${num(x.l)}</span><span><i>C</i> ${num(x.c)}</span><span class="${cls(ch)}">${pct(ch)}</span>`;
   }
+
   destroy() { this.chart.remove(); }
 }
 
 // ------------------------------------------------------------------ stock workspace panels
-function oddsCard(o, sh, base) {
-  const pr = o.pattern_relationship || {};
-  const up = pr.probability_upward_20d, dn = pr.probability_downward_20d;
-  const setups = (sh && sh.setups) || [];
-  const own = sh && sh.own_base;
-  return `<section class="panel"><div class="panel-h"><h3>Direction odds · next 20 trading days</h3></div><div class="panel-b">
-    ${up == null ? '<p class="muted">Not enough history for analog matching.</p>' : `
-    <div class="odds"><div class="o-up" style="width:${up * 100}%"><b>${num(up * 100, 0)}%</b> up</div><div class="o-dn" style="width:${dn * 100}%">down <b>${num(dn * 100, 0)}%</b></div></div>
-    <p class="note" style="margin:6px 0 0">From the ${pr.historical_match_count} most similar past setups of this stock.</p>
-    <div class="kv">
-      <span class="k">Expected 20-day return</span><span class="v ${cls(pr.expected_return_20d)}">${p1(pr.expected_return_20d * 100, 2)}</span>
-      <span class="k">Median · spread (1σ)</span><span class="v">${p1(pr.median_return_20d * 100, 2)} · ±${num(pr.return_standard_deviation_20d * 100, 1)}%</span>
-      <span class="k">Analog confidence</span><span class="v">${num(pr.confidence * 100, 0)}%</span></div>`}
-    <h4 class="sub">Same situation, measured</h4>
-    <div class="kv" style="margin-top:0">
-      ${own ? `<span class="k">This stock, any day</span><span class="v">${num(own.p_up, 0)}% up</span>` : ""}
-      ${setups.map((s) => `<span class="k">${esc(s.label)}, all stocks</span><span class="v">${num(s.all_stocks.p_up, 0)}% up</span>
-        ${s.this_stock.p_up != null ? `<span class="k">${esc(s.label)}, this stock</span><span class="v">${num(s.this_stock.p_up, 0)}% up</span>` : ""}`).join("")}
-      ${sh && sh.score_band ? `<span class="k">This stock at similar strength</span><span class="v">${num(sh.score_band.this_stock.p_up, 0)}% up</span>` : ""}
-      <span class="k">Any stock, any day</span><span class="v">${num(base.p_up, 0)}% up</span>
-    </div></div></section>`;
-}
+const biasCls = (b) => (/bull/i.test(b) ? "up" : /bear/i.test(b) ? "down" : "flat");
 
-function levelsLadder(o) {
+function levelsAround(o) {
   const ms = o.market_structure || {}, px = (o.security_info || {}).last_close_price;
-  const rows = [
-    ...(ms.resistance_zones || []).map((z, i) => ({ k: `R${i + 1}`, z, side: "res" })).reverse(),
-    { now: true },
-    ...(ms.support_zones || []).map((z, i) => ({ k: `S${i + 1}`, z, side: "sup" })),
-  ];
-  return `<section class="panel"><div class="panel-h"><h3>Key levels</h3><span class="asof">Swing ${num(ms.key_swing_low, 0)} – ${num(ms.key_swing_high, 0)}</span></div>
-    <div class="ladder">${rows.map((r) => {
-      if (r.now) return `<div class="lad now"><span>Last</span><b class="mono">${num(px)}</b><em>${fmtDate((o.security_info || {}).data_end_date, { day: "numeric", month: "short" })}</em></div>`;
-      const mid = (r.z.price_low + r.z.price_high) / 2, dist = px ? (mid / px - 1) * 100 : null;
-      const touches = (r.z.description.match(/\((\d+) historical/) || [])[1];
-      return `<div class="lad ${r.side}"><span class="lk">${r.k}</span><b class="mono">${r.z.price_low === r.z.price_high ? num(mid) : `${num(r.z.price_low, 0)}–${num(r.z.price_high, 0)}`}</b>
-        <span class="str">${[1, 2, 3].map((i) => `<i class="${r.z.significance_score >= i / 3 - 0.01 ? "on" : ""}"></i>`).join("")}</span>
-        <em class="${cls(dist)}">${p1(dist, 1)}</em><span class="muted lt">${esc(r.z.level_type)}${touches ? ` · ${touches} touches` : ""}</span></div>`;
-    }).join("")}</div></section>`;
+  const mid = (z) => (z.price_low + z.price_high) / 2;
+  const res = (ms.resistance_zones || []).map((z, i) => ({ ...z, k: `R${i + 1}`, mid: mid(z) })).filter((z) => z.mid > px);
+  const sup = (ms.support_zones || []).map((z, i) => ({ ...z, k: `S${i + 1}`, mid: mid(z) })).filter((z) => z.mid < px);
+  const major = (arr) => arr.find((z) => z.significance_score >= 0.7) || arr[0];
+  return { px, res, sup, nr: res[0], ns: sup[0], mr: major(res), mjs: major(sup) };
 }
 
-function forecastCard(o) {
-  const f = o.price_forecast || {}, v = ((f.validation || {}).holdout || {}), m = v.model || {}, gb = v.gbm_baseline || {};
-  return `<section class="panel"><div class="panel-h"><h3>21-day forecast band</h3><span class="badge">${esc(f.model_version || "")}</span></div><div class="panel-b">
-    <div class="fband"><div><span>10th pct</span><b class="mono">${num(f.lower_bound_terminal_10th, 0)}</b></div><div class="mid"><span>Median</span><b class="mono">${num(f.projected_price_terminal, 0)}</b><em class="${cls(f.expected_forward_return_pct)}">${p1(f.expected_forward_return_pct, 2)}</em></div><div><span>90th pct</span><b class="mono">${num(f.upper_bound_terminal_90th, 0)}</b></div></div>
-    <div class="kv"><span class="k">Out-of-sample direction hit rate</span><span class="v">${num((m.hit_rate || 0) * 100, 1)}% <span class="muted">(baseline ${num((gb.hit_rate || 0) * 100, 1)}%)</span></span>
-      <span class="k">Band covered outcomes</span><span class="v">${num((m.coverage_80 || 0) * 100, 1)}% <span class="muted">(target 80%)</span></span>
-      <span class="k">Ranking skill (IC t-stat)</span><span class="v">${num(m.ic_t, 2)} <span class="muted">(${Math.abs(m.ic_t || 0) >= 2 ? "significant" : "not significant"})</span></span></div>
-    <p class="note" style="margin:10px 0 0">${esc(f.skill_assessment || "")}</p></div></section>`;
+function sparkPath(p, W = 300, H = 70) {
+  if (!p) return "";
+  const all = [...p.p25, ...p.p75, ...p.median, 0];
+  const lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 1;
+  const X = (i) => (i / (p.median.length - 1)) * W, Y = (v) => 4 + (1 - (v - lo) / span) * (H - 8);
+  const d = (arr) => arr.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join("");
+  const area = `${d(p.p75)}L${p.p25.map((v, i) => `${X(p.p25.length - 1 - i).toFixed(1)},${Y(p.p25[p.p25.length - 1 - i]).toFixed(1)}`).join("L")}Z`;
+  const ghosts = p.episodes.map((e) => `<path d="${d(e.path)}" fill="none" stroke="var(--accent)" stroke-opacity=".13" stroke-width="1"/>`).join("");
+  return `<svg class="pspark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--border-strong)" stroke-dasharray="3 3"/>${ghosts}
+    <path d="${area}" fill="var(--accent)" fill-opacity=".12"/>
+    <path d="${d(p.median)}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
 }
 
-function stateGrid(o) {
-  const s = o.technical_state || {}, ie = o.indicator_evidence || {};
-  const tiles = [["Trend", s.trend_state], ["Momentum", s.momentum_regime], ["Structure", s.market_structure], ["Volatility", s.volatility_regime], ["Volume", s.volume_state], ["Drawdown", s.drawdown_state]];
-  const rsi = ie.rsi_14;
-  return `<section class="panel"><div class="panel-h"><h3>Technical state</h3></div>
-    <div class="stgrid">${tiles.map(([k, v]) => `<div><span>${k}</span><b>${esc(v || "—")}</b></div>`).join("")}</div>
-    <div class="panel-b ind">
-      <div class="rsig"><div class="rsit"><span>RSI 14</span><b class="mono">${num(rsi, 1)}</b></div><div class="rsibar"><i style="left:${rsi}%"></i><em style="left:30%"></em><em style="left:70%"></em></div><div class="meter-l"><span>Oversold 30</span><span>${esc(ie.rsi_state || "")}</span><span>70 Overbought</span></div></div>
-      <div class="kv">
-        <span class="k">MACD</span><span class="v">${esc(ie.macd_regime || "—")} <span class="muted mono">${num(ie.macd_histogram, 2)}</span></span>
-        <span class="k">EMA stack</span><span class="v">${esc(ie.ema_stack_order || "—")}</span>
-        <span class="k">Price vs EMA 20 / 50 / 200</span><span class="v mono"><span class="${cls(ie.price_vs_ema20)}">${p1(ie.price_vs_ema20 * 100)}</span> / <span class="${cls(ie.price_vs_ema50)}">${p1(ie.price_vs_ema50 * 100)}</span> / <span class="${cls(ie.price_vs_ema200)}">${p1(ie.price_vs_ema200 * 100)}</span></span>
-        <span class="k">Return 5D / 20D / 60D</span><span class="v mono"><span class="${cls(ie.return_5d)}">${p1(ie.return_5d * 100)}</span> / <span class="${cls(ie.return_20d)}">${p1(ie.return_20d * 100)}</span> / <span class="${cls(ie.return_60d)}">${p1(ie.return_60d * 100)}</span></span>
-        <span class="k">ATR · 20D volatility (ann.)</span><span class="v mono">${num(ie.atr_pct * 100, 2)}% · ${num(ie.volatility_20d * 100, 1)}%</span>
-        <span class="k">Volume vs 20D avg</span><span class="v mono">${num(ie.volume_ratio_20d, 2)}×</span>
-        <span class="k">From 52-week high</span><span class="v mono down">${p1(ie.drawdown_252d * 100)}</span>
-      </div></div></section>`;
+function signalPanel(d) {
+  const o = d.agent.output, s = o.synthesis || {}, pr = o.pattern_relationship || {}, p = d.projection;
+  const L = levelsAround(o), bias = s.overall_technical_bias || "Neutral";
+  const upPct = L.mr ? (L.mr.mid / L.px - 1) * 100 : null, dnPct = L.mjs ? (L.mjs.mid / L.px - 1) * 100 : null;
+  const rr = upPct != null && dnPct != null && dnPct < 0 ? upPct / Math.abs(dnPct) : null;
+  const target = p ? L.px * (1 + p.median_final / 100) : null;
+  const q = (arr) => (arr ? arr[arr.length - 1] : null);
+  const up = pr.probability_upward_20d;
+  return `<aside class="sigpanel">
+    <div class="sp-sec verdict2"><span class="sp-k">Agent verdict</span><b class="${biasCls(bias)}">${esc(bias)}</b>
+      <p>${esc(s.headline_condition || "")}</p></div>
+    <div class="sp-sec"><span class="sp-k">20-day projection</span>
+      ${p ? `<div class="sp-big"><b class="mono ${cls(p.median_final)}">${p1(p.median_final, 2)}</b><span class="mono">→ ₹${num(target, 0)}</span></div>
+        ${sparkPath(p)}
+        <div class="sp-row"><span>Middle half of outcomes</span><b class="mono">${p1(q(p.p25), 1)} to ${p1(q(p.p75), 1)}</b></div>
+        <div class="sp-row"><span>Similar setups that ended higher</span><b class="mono">${p.up_count} of ${p.count}</b></div>` : '<p class="muted">Not enough history to build a projection.</p>'}
+    </div>
+    ${up != null ? `<div class="sp-sec"><span class="sp-k">Probability of a higher close in 20 days</span>
+      <div class="odds sm"><div class="o-up" style="width:${up * 100}%"><b>${num(up * 100, 0)}%</b></div><div class="o-dn" style="width:${(1 - up) * 100}%"><b>${num((1 - up) * 100, 0)}%</b></div></div>
+      <div class="sp-row"><span>Any NIFTY 500 stock, any day</span><b class="mono">${num(d.base_rate.p_up, 0)}%</b></div></div>` : ""}
+    <div class="sp-sec"><span class="sp-k">Risk / reward to major levels</span>
+      <div class="rrbar"><div class="rr-dn" style="flex:${Math.abs(dnPct || 0)}"><span>${L.mjs ? `${L.mjs.k} ₹${num(L.mjs.mid, 0)}` : "—"}</span><b class="mono">${p1(dnPct, 1)}</b></div><div class="rr-up" style="flex:${upPct || 0}"><span>${L.mr ? `${L.mr.k} ₹${num(L.mr.mid, 0)}` : "—"}</span><b class="mono">${p1(upPct, 1)}</b></div></div>
+      <div class="sp-row"><span>Reward : risk</span><b class="mono ${rr >= 1.5 ? "up" : rr != null && rr < 1 ? "down" : ""}">${rr == null ? "—" : `${num(rr, 2)} : 1`}</b></div></div>
+    <div class="sp-sec"><span class="sp-k">Nearest levels</span>
+      ${L.nr ? `<div class="sp-lvl res"><span>${L.nr.k}</span><b class="mono">₹${num(L.nr.mid, 1)}</b><em class="mono">${p1((L.nr.mid / L.px - 1) * 100, 2)}</em><i>${esc(L.nr.level_type)}</i></div>` : ""}
+      <div class="sp-lvl now"><span>Last</span><b class="mono">₹${num(L.px, 1)}</b><em class="mono">${fmtDate(d.candles[d.candles.length - 1].d, { day: "numeric", month: "short" })}</em><i></i></div>
+      ${L.ns ? `<div class="sp-lvl sup"><span>${L.ns.k}</span><b class="mono">₹${num(L.ns.mid, 1)}</b><em class="mono">${p1((L.ns.mid / L.px - 1) * 100, 2)}</em><i>${esc(L.ns.level_type)}</i></div>` : ""}
+    </div>
+  </aside>`;
 }
 
-function analogsCard(o, sh) {
-  const pr = o.pattern_relationship || {}, ms = pr.top_historical_matches || [];
-  const dist = sh && sh.distribution;
+function headerChips(d) {
+  const o = d.agent.output, ie = o.indicator_evidence || {}, st = o.technical_state || {}, sh = d.setup_history || {};
+  const chip = (k, v, c = "") => `<div class="hc"><span>${k}</span><b class="${c}">${v}</b></div>`;
+  return chip("Trend", esc(st.trend_state || "—"), /up/i.test(st.trend_state) ? "up" : /down/i.test(st.trend_state) ? "down" : "")
+    + chip("Momentum", esc((st.momentum_regime || "—").replace(" Momentum", "")))
+    + chip("RSI 14", num(ie.rsi_14, 1), ie.rsi_14 >= 70 ? "down" : ie.rsi_14 <= 30 ? "up" : "")
+    + chip("Volatility (ann.)", `${num((ie.volatility_20d || 0) * 100, 1)}%`)
+    + chip("From 52W high", p1((ie.drawdown_252d || 0) * 100), "down")
+    + (sh.row ? chip("Strength", `${num(sh.row.score, 0)} <small>#${sh.rank}/${sh.universe}</small>`, sh.row.score >= 70 ? "up" : sh.row.score < 40 ? "down" : "") : "");
+}
+
+function tabSetups(d) {
+  const p = d.projection, pr = d.agent.output.pattern_relationship || {}, dist = (d.setup_history || {}).distribution;
+  if (!p) return '<p class="muted">Not enough history for similar setups.</p>';
+  const mini = (path) => {
+    const lo = Math.min(0, ...path), hi = Math.max(0, ...path), sp = hi - lo || 1, W = 120, H = 26;
+    const dd = path.map((v, i) => `${i ? "L" : "M"}${((i / (path.length - 1)) * W).toFixed(1)},${(2 + (1 - (v - lo) / sp) * (H - 4)).toFixed(1)}`).join("");
+    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><line x1="0" x2="${W}" y1="${2 + (1 - (0 - lo) / sp) * (H - 4)}" y2="${2 + (1 - (0 - lo) / sp) * (H - 4)}" stroke="var(--border-strong)" stroke-dasharray="2 2"/><path d="${dd}" fill="none" stroke="${path[path.length - 1] >= 0 ? "var(--up)" : "var(--down)"}" stroke-width="1.5"/></svg>`;
+  };
   let hist = "";
   if (dist) {
-    const W = 520, H = 120, max = Math.max(...dist.counts), bw = (W - 20) / dist.counts.length;
-    const exp = pr.expected_return_20d != null ? pr.expected_return_20d * 100 : null;
+    const W = 460, H = 110, max = Math.max(...dist.counts), bw = (W - 20) / dist.counts.length;
     const xOf = (v) => 10 + ((v - dist.edges[0]) / (dist.edges[dist.edges.length - 1] - dist.edges[0])) * (W - 20);
-    hist = `<h4 class="sub">This stock's 20-day outcomes, all history</h4><svg class="fbars" viewBox="0 0 ${W} ${H + 18}">
-      ${dist.counts.map((c, i) => `<rect x="${10 + i * bw + 1}" y="${H - (c / max) * (H - 6)}" width="${bw - 2}" height="${(c / max) * (H - 6)}" fill="${(dist.edges[i] + dist.edges[i + 1]) / 2 >= 0 ? "var(--up)" : "var(--down)"}" opacity=".55"><title>${num(dist.edges[i], 1)}% to ${num(dist.edges[i + 1], 1)}%: ${c} days</title></rect>`).join("")}
+    hist = `<svg class="fbars" viewBox="0 0 ${W} ${H + 16}">
+      ${dist.counts.map((c, i) => `<rect x="${10 + i * bw + 1}" y="${H - (c / max) * (H - 6)}" width="${bw - 2}" height="${(c / max) * (H - 6)}" fill="${(dist.edges[i] + dist.edges[i + 1]) / 2 >= 0 ? "var(--up)" : "var(--down)"}" opacity=".5"><title>${num(dist.edges[i], 1)}% to ${num(dist.edges[i + 1], 1)}%: ${c} days</title></rect>`).join("")}
       <line x1="${xOf(0)}" x2="${xOf(0)}" y1="0" y2="${H}" stroke="var(--muted)"/>
-      ${exp != null ? `<line x1="${xOf(exp)}" x2="${xOf(exp)}" y1="0" y2="${H}" stroke="var(--accent)" stroke-width="2"/><text x="${xOf(exp) + 4}" y="12" class="bl" style="fill:var(--accent)">analog expectation ${p1(exp, 1)}</text>` : ""}
-      <text x="10" y="${H + 14}" class="bx">${num(dist.edges[0], 0)}%</text><text x="${xOf(0)}" y="${H + 14}" text-anchor="middle" class="bx">0</text><text x="${W - 10}" y="${H + 14}" text-anchor="end" class="bx">${num(dist.edges[dist.edges.length - 1], 0)}%</text></svg>`;
+      <line x1="${xOf(p.median_final)}" x2="${xOf(p.median_final)}" y1="0" y2="${H}" stroke="var(--accent)" stroke-width="2"/>
+      <text x="${xOf(p.median_final) + 4}" y="12" class="bl" style="fill:var(--accent)">projection ${p1(p.median_final, 1)}</text>
+      <text x="10" y="${H + 13}" class="bx">${num(dist.edges[0], 0)}%</text><text x="${W - 10}" y="${H + 13}" text-anchor="end" class="bx">${num(dist.edges[dist.edges.length - 1], 0)}%</text></svg>`;
   }
-  return `<section class="panel"><div class="panel-h"><h3>How it reacted in similar setups</h3><span class="badge accent">${esc(pr.detected_configuration || "")}</span></div>
-    <div class="panel-b"><p class="note" style="margin:0 0 8px">The agent compares the last 10 days of 11 indicators with every earlier window of this stock and keeps the closest matches. Click a row to see it on the chart (marked A1, A2…).</p>
-    <table class="t dense"><thead><tr><th>#</th><th>Date</th><th class="r">Similarity</th><th class="r">+5D</th><th class="r">+20D</th><th class="r">+60D</th></tr></thead><tbody>
-      ${ms.map((m, i) => `<tr data-focus="${m.historical_date}"><td class="mono">A${i + 1}</td><td>${fmtDate(m.historical_date)}</td><td class="r"><span class="sbar sm"><i style="width:${m.similarity_score * 100}%;background:var(--accent)"></i></span> <span class="mono">${num(m.similarity_score * 100, 0)}%</span></td>
-        <td class="r mono ${cls(m.subsequent_5d_return)}">${p1(m.subsequent_5d_return * 100)}</td><td class="r mono ${cls(m.subsequent_20d_return)}">${p1(m.subsequent_20d_return * 100)}</td><td class="r mono ${cls(m.subsequent_60d_return)}">${p1(m.subsequent_60d_return * 100)}</td></tr>`).join("")}
-    </tbody></table>${hist}</div></section>`;
+  return `<div class="tabgrid">
+    <div><p class="note" style="margin:0 0 8px">${esc(p.method)} Click a row to see that date on the chart.</p>
+      <table class="t dense"><thead><tr><th>#</th><th>Setup date</th><th class="r">Similarity</th><th>Next 20 days</th><th class="r">+20D</th></tr></thead><tbody>
+      ${p.episodes.map((e, i) => `<tr data-focus="${e.date}"><td class="mono muted">${i + 1}</td><td>${fmtDate(e.date)}</td><td class="r mono">${num(e.similarity * 100, 0)}%</td><td>${mini(e.path)}</td><td class="r mono ${cls(e.return_20d)}">${p1(e.return_20d, 1)}</td></tr>`).join("")}
+      </tbody></table></div>
+    <div><h4 class="sub" style="margin-top:0">Summary</h4>
+      <div class="kv" style="margin-top:0"><span class="k">Pattern</span><span class="v">${esc(pr.detected_configuration || "—")}</span>
+        <span class="k">Ended higher</span><span class="v">${p.up_count} of ${p.count}</span>
+        <span class="k">Median 20-day move</span><span class="v ${cls(p.median_final)}">${p1(p.median_final, 2)}</span>
+        <span class="k">Agent's P(up), shrunk to base rate</span><span class="v">${num((pr.probability_upward_20d || 0) * 100, 0)}%</span>
+        <span class="k">Spread of outcomes (1σ)</span><span class="v">±${num((pr.return_standard_deviation_20d || 0) * 100, 1)}%</span></div>
+      <h4 class="sub">This stock's 20-day outcomes, all history</h4>${hist}</div></div>`;
 }
 
-function synthesisCard(o, ev) {
-  const s = o.synthesis || {};
+function tabLevels(d) {
+  const o = d.agent.output, ms = o.market_structure || {}, px = (o.security_info || {}).last_close_price;
+  const row = (z, k, side) => {
+    const mid = (z.price_low + z.price_high) / 2, touches = (z.description.match(/\((\d+) historical/) || [])[1];
+    return `<tr class="${side}"><td class="mono lk">${k}</td><td class="mono">${z.price_low === z.price_high ? num(mid) : `${num(z.price_low)} – ${num(z.price_high)}`}</td><td>${esc(z.level_type)}</td><td class="r mono">${touches || "—"}</td>
+      <td><span class="sbar sm"><i style="width:${z.significance_score * 100}%;background:${side === "res" ? "var(--down)" : "var(--up)"}"></i></span></td><td class="r mono ${cls(mid / px - 1)}">${p1((mid / px - 1) * 100, 2)}</td></tr>`;
+  };
+  return `<table class="t dense levels"><thead><tr><th></th><th>Price zone</th><th>Type</th><th class="r">Touches</th><th>Strength</th><th class="r">From last</th></tr></thead><tbody>
+    ${(ms.resistance_zones || []).map((z, i) => row(z, `R${i + 1}`, "res")).reverse().join("")}
+    <tr class="nowrow"><td class="mono">LAST</td><td class="mono">${num(px)}</td><td colspan="4" class="muted">Swing range ${num(ms.key_swing_low)} – ${num(ms.key_swing_high)} (last 126 sessions)</td></tr>
+    ${(ms.support_zones || []).map((z, i) => row(z, `S${i + 1}`, "sup")).join("")}</tbody></table>
+    <p class="note" style="margin:8px 0 0">Zones come from clustered swing highs and lows over the last 126 sessions; strength grows with the number of touches.</p>`;
+}
+
+function tabIndicators(o) {
+  const s = o.technical_state || {}, ie = o.indicator_evidence || {}, rsi = ie.rsi_14;
+  const tiles = [["Trend", s.trend_state], ["Momentum", s.momentum_regime], ["Structure", s.market_structure], ["Volatility", s.volatility_regime], ["Volume", s.volume_state], ["Drawdown", s.drawdown_state]];
+  return `<div class="tabgrid"><div><div class="stgrid boxed">${tiles.map(([k, v]) => `<div><span>${k}</span><b>${esc(v || "—")}</b></div>`).join("")}</div>
+      <div class="rsig" style="margin-top:12px"><div class="rsit"><span>RSI 14</span><b class="mono">${num(rsi, 1)}</b></div><div class="rsibar"><i style="left:${rsi}%"></i><em style="left:30%"></em><em style="left:70%"></em></div><div class="meter-l"><span>Oversold 30</span><span>${esc(ie.rsi_state || "")}</span><span>70 Overbought</span></div></div></div>
+    <div class="kv" style="margin-top:0">
+      <span class="k">MACD</span><span class="v">${esc(ie.macd_regime || "—")}</span>
+      <span class="k">MACD histogram</span><span class="v mono">${num(ie.macd_histogram, 2)}</span>
+      <span class="k">EMA stack</span><span class="v">${esc(ie.ema_stack_order || "—")}</span>
+      <span class="k">Price vs EMA 20</span><span class="v mono ${cls(ie.price_vs_ema20)}">${p1(ie.price_vs_ema20 * 100)}</span>
+      <span class="k">Price vs EMA 50</span><span class="v mono ${cls(ie.price_vs_ema50)}">${p1(ie.price_vs_ema50 * 100)}</span>
+      <span class="k">Price vs EMA 200</span><span class="v mono ${cls(ie.price_vs_ema200)}">${p1(ie.price_vs_ema200 * 100)}</span>
+      <span class="k">EMA 50 vs EMA 200</span><span class="v mono ${cls(ie.ema50_vs_ema200)}">${p1(ie.ema50_vs_ema200 * 100)}</span>
+      <span class="k">Return 5D / 20D / 60D</span><span class="v mono"><span class="${cls(ie.return_5d)}">${p1(ie.return_5d * 100)}</span> · <span class="${cls(ie.return_20d)}">${p1(ie.return_20d * 100)}</span> · <span class="${cls(ie.return_60d)}">${p1(ie.return_60d * 100)}</span></span>
+      <span class="k">ATR (14)</span><span class="v mono">${num(ie.atr_pct * 100, 2)}% of price</span>
+      <span class="k">Volume vs 20-day average</span><span class="v mono">${num(ie.volume_ratio_20d, 2)}×</span>
+    </div></div>`;
+}
+
+function tabAgent(d) {
+  const o = d.agent.output, s = o.synthesis || {}, f = o.price_forecast || {}, m = ((f.validation || {}).holdout || {}).model || {}, gb = ((f.validation || {}).holdout || {}).gbm_baseline || {};
   const li = (arr, c) => (arr || []).map((t) => `<li class="${c}">${esc(t)}</li>`).join("");
-  return `<section class="panel"><div class="panel-h"><h3>Agent read</h3><span class="asof">run ${ago(ev.analysis_timestamp)} · data to ${fmtDate(ev.data_as_of)}</span></div><div class="panel-b">
-    <p style="margin:0 0 10px;font-weight:600">${esc(s.headline_condition || "")}</p>
-    <ul class="sigs">${li(s.supporting_evidence, "pos")}${li(s.conflicting_evidence, "neu")}${li(s.key_technical_risks, "neg")}</ul>
-    <h4 class="sub">Expected behaviour</h4><p class="muted" style="margin:0;font-size:12.5px">${esc(s.expected_future_behavior || "")}</p>
-    <h4 class="sub">Uncertainty</h4><p class="muted" style="margin:0;font-size:12.5px">${esc(s.uncertainty_assessment || "")} Evidence consistency ${num((s.evidence_consistency_score || 0) * 100, 0)}%.</p></div></section>`;
+  return `<div class="tabgrid"><div>
+      <ul class="sigs">${li(s.supporting_evidence, "pos")}${li(s.conflicting_evidence, "neu")}${li(s.key_technical_risks, "neg")}</ul>
+      <h4 class="sub">Uncertainty</h4><p class="muted" style="margin:0;font-size:12.5px">${esc(s.uncertainty_assessment || "")} Evidence consistency ${num((s.evidence_consistency_score || 0) * 100, 0)}%.</p>
+      <p class="note" style="margin-top:10px">Run ${ago(d.agent.analysis_timestamp)} on data to ${fmtDate(d.agent.data_as_of)}.</p></div>
+    <div><h4 class="sub" style="margin-top:0">Statistical forecast model (${esc(f.model_version || "")})</h4>
+      <div class="fband"><div><span>10th pct</span><b class="mono">${num(f.lower_bound_terminal_10th, 0)}</b></div><div class="mid"><span>Median 21D</span><b class="mono">${num(f.projected_price_terminal, 0)}</b><em class="${cls(f.expected_forward_return_pct)}">${p1(f.expected_forward_return_pct, 2)}</em></div><div><span>90th pct</span><b class="mono">${num(f.upper_bound_terminal_90th, 0)}</b></div></div>
+      <div class="kv"><span class="k">Direction hit rate (out of sample)</span><span class="v">${num((m.hit_rate || 0) * 100, 1)}% <span class="muted">vs ${num((gb.hit_rate || 0) * 100, 1)}% baseline</span></span>
+        <span class="k">Band covered outcomes</span><span class="v">${num((m.coverage_80 || 0) * 100, 1)}% <span class="muted">target 80%</span></span></div>
+      <p class="note" style="margin:8px 0 0">${esc(f.skill_assessment || "")} Shown on the chart as "Model band".</p></div></div>`;
 }
 
-function strengthCard(sh) {
-  if (!sh || !sh.row) return "";
-  const pts = sh.score_history || [];
-  const W = 520, H = 90;
-  const d = pts.map((p, i) => `${i ? "L" : "M"}${(i / Math.max(1, pts.length - 1)) * W},${H - (p.score / 100) * H}`).join("");
-  return `<section class="panel"><div class="panel-h"><h3>Technical strength</h3><span class="asof">rank ${sh.rank} of ${sh.universe}</span></div><div class="panel-b">
-    <div style="display:flex;align-items:center;gap:14px"><span class="bignum">${num(sh.row.score, 0)}</span><div style="flex:1">${trendDots(sh.row.trend_points)} <span class="muted" style="font-size:12px">trend checks</span>
-      <div class="chips" style="margin-top:6px">${sh.row.setups.map((s) => `<span class="tag ${SETUP_CLS[s] || ""}">${esc(s.replace(/_/g, " "))}</span>`).join("") || '<span class="muted" style="font-size:12px">No scanner setup today</span>'}</div></div></div>
-    <svg class="fbars" viewBox="0 0 ${W} ${H + 4}" style="margin-top:10px"><line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="var(--grid)" stroke-dasharray="3 3"/><path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6"/></svg>
-    <div class="meter-l"><span>${fmtDate(pts[0] && pts[0].d)}</span><span>score over the last year</span><span>${fmtDate(pts.length && pts[pts.length - 1].d)}</span></div></div></section>`;
-}
-
-function recordCard(rec) {
-  if (!rec || !rec.items.length) return "";
-  return `<section class="panel"><div class="panel-h"><h3>Agent's past calls on this stock</h3><span class="asof">${rec.hits}/${rec.evaluated} direction right · ${rec.covered}/${rec.evaluated} inside band</span></div>
-    <div class="fscroll"><table class="t dense"><thead><tr><th>Forecast date</th><th>Bias</th><th class="r">Predicted</th><th class="r">Realised</th><th class="r">Direction</th><th class="r">In band</th></tr></thead><tbody>
-    ${rec.items.map((e) => `<tr><td>${fmtDate(e.date)}</td><td class="muted">${esc(e.bias || "")}</td><td class="r mono ${cls(e.pred_pct)}">${p1(e.pred_pct, 2)}</td><td class="r mono ${cls(e.realized_pct)}">${p1(e.realized_pct, 2)}</td>
-      <td class="r">${e.hit == null ? '<span class="muted">pending</span>' : e.hit ? '<span class="up">✓</span>' : '<span class="down">✕</span>'}</td><td class="r">${e.covered == null ? "—" : e.covered ? '<span class="up">✓</span>' : '<span class="down">✕</span>'}</td></tr>`).join("")}</tbody></table></div></section>`;
+function tabRecord(d) {
+  const rec = d.forecast_record, sh = d.setup_history || {}, pts = sh.score_history || [];
+  const W = 460, H = 80;
+  const path = pts.map((p, i) => `${i ? "L" : "M"}${(i / Math.max(1, pts.length - 1)) * W},${H - (p.score / 100) * H}`).join("");
+  return `<div class="tabgrid"><div>${rec && rec.items.length ? `<p class="note" style="margin:0 0 8px">${rec.hits} of ${rec.evaluated} recent calls got the 21-day direction right; ${rec.covered} of ${rec.evaluated} ended inside the band.</p>
+      <table class="t dense"><thead><tr><th>Date</th><th>Bias</th><th class="r">Predicted</th><th class="r">Realised</th><th class="r">Dir.</th><th class="r">Band</th></tr></thead><tbody>
+      ${rec.items.map((e) => `<tr><td>${fmtDate(e.date)}</td><td class="muted">${esc(e.bias || "")}</td><td class="r mono ${cls(e.pred_pct)}">${p1(e.pred_pct, 2)}</td><td class="r mono ${cls(e.realized_pct)}">${p1(e.realized_pct, 2)}</td>
+        <td class="r">${e.hit == null ? '<span class="muted">…</span>' : e.hit ? '<span class="up">✓</span>' : '<span class="down">✕</span>'}</td><td class="r">${e.covered == null ? "—" : e.covered ? '<span class="up">✓</span>' : '<span class="down">✕</span>'}</td></tr>`).join("")}</tbody></table>` : '<p class="muted">No evaluated forecasts for this stock yet.</p>'}</div>
+    <div><h4 class="sub" style="margin-top:0">Strength score, last year</h4>${sh.row ? `<div style="display:flex;gap:10px;align-items:baseline"><span class="bignum">${num(sh.row.score, 0)}</span><span class="muted">rank ${sh.rank} of ${sh.universe} · ${trendDots(sh.row.trend_points)}</span></div>
+      <svg class="fbars" viewBox="0 0 ${W} ${H + 2}"><line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="var(--grid)"/><path d="${path}" fill="none" stroke="var(--accent)" stroke-width="1.5"/></svg>
+      <div class="chips">${sh.row.setups.map((s) => `<span class="tag ${SETUP_CLS[s] || ""}">${esc(s.replace(/_/g, " "))}</span>`).join("")}</div>` : ""}</div></div>`;
 }
 
 async function workspace(view, sym) {
-  const wrap = h(`<div class="ws"><div class="panel"><div class="panel-b"><div class="loadrow"><span class="spin"></span> Loading ${esc(sym)}: prices, setup history and the Technical agent's analysis (runs the agent if today's is missing)…</div></div></div></div>`);
+  const wrap = h(`<div class="ws"><div class="panel"><div class="panel-b"><div class="loadrow"><span class="spin"></span> Loading ${esc(sym)}: prices, similar setups and the Technical agent's analysis…</div></div></div></div>`);
   view.append(wrap);
   let d;
   try { d = await api(`/technicals/${encodeURIComponent(sym)}`); }
   catch (e) { wrap.innerHTML = `<div class="err">${esc(e.message)}</div>`; wrap.prepend(stockSearch()); return; }
-  const o = d.agent.output, last = d.candles[d.candles.length - 1], prev = d.candles[d.candles.length - 2];
-  const ch = prev ? (last.c / prev.c - 1) * 100 : null, bias = (o.synthesis || {}).overall_technical_bias || "";
-  const sh = d.setup_history || {};
+  const last = d.candles[d.candles.length - 1], prev = d.candles[d.candles.length - 2];
+  const ch = prev ? (last.c / prev.c - 1) * 100 : null;
+  const TABS = [["setups", "Similar setups"], ["levels", "Support & resistance"], ["ind", "Indicators"], ["agent", "Agent read & model"], ["record", "Track record"]];
   wrap.innerHTML = `
-    <div class="ws-bar">
-      <div class="qhead"><b class="qsym">${esc(d.symbol)}</b><span class="muted">${esc(d.name)} · ${esc(d.sector || "")}</span>
-        <span class="qpx mono">${num(last.c)}</span><span class="mono ${cls(ch)}">${pct(ch)}</span><span class="badge">close ${fmtDate(last.d)}</span>
-        <span class="badge ${/bull/i.test(bias) ? "up" : /bear/i.test(bias) ? "down" : ""}">${esc(bias)}</span>
-        ${sh.row ? `<span class="badge accent">Strength ${num(sh.row.score, 0)} · #${sh.rank}</span>` : ""}</div>
-      <button class="btn" data-rerun title="Run the Technical agent again">${icon("refresh", 'width="13" height="13" style="vertical-align:-2px"')} Re-run</button>
-      <a class="btn" href="#/m/technical">Scanner</a>
-      <div data-search></div>
+    <div class="tw-head">
+      <div class="tw-id"><b class="qsym">${esc(d.symbol)}</b><span class="muted">${esc(d.name)}</span><span class="tw-sec">${esc(d.sector || "")}</span></div>
+      <div class="tw-px"><b class="mono">${num(last.c)}</b><span class="mono ${cls(ch)}">${prev ? `${last.c - prev.c > 0 ? "+" : ""}${num(last.c - prev.c)} (${pct(ch)})` : ""}</span><em>Close ${fmtDate(last.d)}</em></div>
+      <div class="tw-chips">${headerChips(d)}</div>
+      <div class="tw-act"><div data-search></div><button class="btn" data-rerun title="Run the Technical agent again">${icon("refresh", 'width="13" height="13" style="vertical-align:-2px"')}</button><a class="btn" href="#/m/technical">Scanner</a></div>
     </div>
-    <div class="ws-grid">
-      <div class="ws-main">
-        <section class="panel chartpanel">
-          <div class="tv-toolbar">
-            <div class="seg" data-range>${["3M", "6M", "1Y", "2Y", "5Y"].map((r) => `<button data-v="${r}" class="${r === "1Y" ? "on" : ""}">${r}</button>`).join("")}</div>
-            <span class="sep"></span>
-            <div class="seg" data-layers><button data-l="levels" class="on">S/R levels</button><button data-l="forecast" class="on">Forecast band</button><button data-l="analogs" class="on">Analogs</button><button data-l="ema" class="on">EMA 20/50/200</button></div>
-            <span class="note" style="margin-left:auto">Drag to pan · scroll to zoom</span>
+    <div class="tw-main">
+      <section class="panel chartpanel">
+        <div class="tv-toolbar">
+          <div class="seg" data-iv title="Candle timeframe">${[["D", "1D"], ["W", "1W"], ["M", "1M"]].map(([v, l]) => `<button data-v="${v}" class="${v === "D" ? "on" : ""}">${l}</button>`).join("")}</div>
+          <span class="sep"></span>
+          <div class="seg" data-range>${["1M", "3M", "6M", "1Y", "2Y", "5Y"].map((r) => `<button data-v="${r}" class="${r === "1Y" ? "on" : ""}">${r}</button>`).join("")}</div>
+          <span class="sep"></span>
+          <div class="seg" data-layers>
+            <button data-l="projection" class="on" title="Median path after similar past setups">Projection</button>
+            <button data-l="paths" title="Each similar past setup's actual path">Past paths</button>
+            <button data-l="levels" class="on">S/R</button>
+            <button data-l="analogs" class="on" title="Dates of the most similar past setups">Analogs</button>
+            <button data-l="ema" class="on">EMA</button>
+            <button data-l="band" title="Statistical model's 10th to 90th percentile band">Model band</button>
           </div>
-          <div class="chart-box tall"></div>
-        </section>
-        <div class="grid two">${analogsCard(o, sh)}${synthesisCard(o, d.agent)}</div>
-        <div class="grid two">${stateGrid(o)}${strengthCard(sh)}</div>
-        ${recordCard(d.forecast_record)}
-      </div>
-      <aside class="ws-side">${oddsCard(o, sh, d.base_rate)}${levelsLadder(o)}${forecastCard(o)}</aside>
-    </div>`;
-  wrap.querySelector("[data-search]").append(stockSearch("Another stock"));
+          <span class="legend-key"><i style="background:#e3b341"></i>20 <i style="background:#4c8dff"></i>50 <i style="background:#b07cff"></i>200</span>
+        </div>
+        <div class="chart-box tall"></div>
+      </section>
+      ${signalPanel(d)}
+    </div>
+    <section class="panel tw-tabs">
+      <div class="tabbar">${TABS.map(([k, l], i) => `<button data-tab="${k}" class="${i === 0 ? "on" : ""}">${l}</button>`).join("")}</div>
+      <div class="panel-b" data-tabbody></div>
+    </section>`;
+  wrap.querySelector("[data-search]").append(stockSearch("Search stock"));
   const tc = new TechChart(wrap.querySelector(".chart-box"), d);
-  wrap.querySelector("[data-range]").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; tc.range(b.dataset.v); wrap.querySelectorAll("[data-range] button").forEach((x) => x.classList.toggle("on", x === b)); });
+  const body = wrap.querySelector("[data-tabbody]");
+  const showTab = (k) => {
+    wrap.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === k));
+    body.innerHTML = { setups: () => tabSetups(d), levels: () => tabLevels(d), ind: () => tabIndicators(d.agent.output), agent: () => tabAgent(d), record: () => tabRecord(d) }[k]();
+  };
+  showTab("setups");
+  const seg = (sel, v) => wrap.querySelectorAll(`${sel} button`).forEach((x) => x.classList.toggle("on", x.dataset.v === v));
+  wrap.querySelector("[data-iv]").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; tc.setInterval(b.dataset.v); seg("[data-iv]", b.dataset.v); });
+  wrap.querySelector("[data-range]").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; tc.range(b.dataset.v); seg("[data-range]", b.dataset.v); });
   wrap.querySelector("[data-layers]").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; b.classList.toggle("on", tc.toggle(b.dataset.l)); });
   wrap.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-tab]");
+    if (t) { showTab(t.dataset.tab); return; }
     const f = e.target.closest("[data-focus]");
-    if (f) { tc.focus(f.dataset.focus); wrap.querySelector(".chartpanel").scrollIntoView({ behavior: "smooth", block: "start" }); }
+    if (f) { tc.focus(f.dataset.focus); seg("[data-iv]", "D"); wrap.querySelector(".chartpanel").scrollIntoView({ behavior: "smooth", block: "center" }); }
   });
   wrap.querySelector("[data-rerun]").addEventListener("click", async (e) => {
-    e.currentTarget.disabled = true; e.currentTarget.textContent = "Running…";
+    e.currentTarget.disabled = true;
     try { await api(`/technicals/${encodeURIComponent(sym)}?refresh=true`); } catch (_) {}
     tc.destroy(); wrap.remove(); workspace(view, sym);
   });

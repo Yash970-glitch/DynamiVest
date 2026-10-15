@@ -22,94 +22,68 @@ function shouldShowIntro() {
 function playIntro() {
   return new Promise((resolve) => {
     const reduce = settings.get("reduceMotion") || matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const words = (t, cls = "") => t.split(" ").map((w, i) => `<span class="w ${cls}" style="--i:${i}">${esc(w)}</span>`).join(" ");
-    const el = h(`<div id="intro" role="dialog" aria-label="Welcome to DynamiVest">
-      <div class="mesh"><i></i><i></i><i></i></div>
-      <div class="intro-grid"></div>
-      <header class="in-top">
-        <div class="in-brand">${LOGO}<span>DynamiVest</span></div>
-        <span class="in-pill"><span class="dot"></span><span data-fresh>Loading data…</span></span>
-      </header>
-      <main class="in-main">
-        <section class="in-copy">
-          <div class="in-eyebrow">Multi-agent research for Indian equities</div>
-          <h1 class="in-h1"><span class="ln">${words("Trading feels hard?")}</span><span class="ln grad">${words("We've got you covered.", "g")}</span></h1>
-          <p class="in-lead">Four specialist agents read the charts, the financial statements, the news and the whole market. A risk &amp; reward engine weighs what they find, and the portfolio agents turn it into positions. Every number comes from your own database.</p>
-          <div class="in-cta">
-            <button class="btn-enter" data-enter><span>Enter dashboard</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg><i class="auto"></i></button>
-            <button class="in-ghost" data-enter>Skip intro <kbd>Enter</kbd></button>
-          </div>
-          <div class="in-stats">
-            <div><b data-n="companies">—</b><span>NIFTY 500 companies</span></div>
-            <div><b data-n="statements">—</b><span>financial statements</span></div>
-            <div><b data-n="news_items">—</b><span>news items &amp; filings</span></div>
-            <div><b data-n="agent_analyses">—</b><span>agent analyses stored</span></div>
-          </div>
-        </section>
-        <section class="in-card">
-          <div class="in-card-h"><div><div class="muted" style="font-size:11px;font-weight:600;letter-spacing:.06em">NIFTY 50 · 1 YEAR</div>
-            <div class="in-px" data-px>—</div></div><div class="in-ch" data-ch></div></div>
-          <svg class="in-chart" viewBox="0 0 520 190" preserveAspectRatio="none" aria-hidden="true">
-            <defs><linearGradient id="inFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#5b8cff" stop-opacity=".35"/><stop offset="1" stop-color="#5b8cff" stop-opacity="0"/></linearGradient>
-              <linearGradient id="inStroke" x1="0" x2="1"><stop offset="0" stop-color="#5b8cff"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs>
-            <g class="gl">${[38, 76, 114, 152].map((y) => `<line x1="0" x2="520" y1="${y}" y2="${y}"/>`).join("")}</g>
-            <path class="fill" d=""/><path class="trace" d=""/><circle class="headdot" r="4" cx="-10" cy="-10"/>
-          </svg>
-          <div class="in-pipe">
-            ${[["Technical", "technical"], ["Fundamental", "fundamental"], ["News", "sentiment"], ["Market", "market"]].map(([l, ic], i) => `<div class="ag" style="--i:${i}">${icon(ic)}<span>${l}</span><em>✓</em></div>`).join("")}
-            <div class="flow"><span></span></div>
-            <div class="ag big" style="--i:4">${icon("risk")}<span>Risk &amp; Reward</span><em>✓</em></div>
-            <div class="ag big" style="--i:5">${icon("portfolio")}<span>Portfolio</span><em>✓</em></div>
-          </div>
-          <div class="in-regime" data-regime>&nbsp;</div>
-        </section>
-      </main>
-      <footer class="in-foot">End-of-day data · Not investment advice · Built on point-in-time, validated models</footer>
+    const name = settings.get("displayName") || "";
+    const el = h(`<div id="intro" class="login" role="dialog" aria-label="Sign in to DynamiVest">
+      <section class="lg-brand">
+        <div class="lg-logo">${LOGO}<span>DynamiVest</span></div>
+        <div class="lg-copy">
+          <h1>Trading feels hard?<br><span>We've got you covered.</span></h1>
+          <ul>
+            <li>${icon("technical")}<div><b>Technical</b><span>Levels, setups and how the stock moved after similar ones</span></div></li>
+            <li>${icon("fundamental")}<div><b>Fundamental</b><span>Statements with growth on every line, peers and the full report</span></div></li>
+            <li>${icon("market")}<div><b>Market and news</b><span>Regime, breadth, volatility and headlines in one view</span></div></li>
+          </ul>
+        </div>
+        <svg class="lg-chart" viewBox="0 0 600 160" preserveAspectRatio="none" aria-hidden="true">
+          <defs><linearGradient id="lgFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#2f7cf6" stop-opacity=".25"/><stop offset="1" stop-color="#2f7cf6" stop-opacity="0"/></linearGradient></defs>
+          <path class="fill" d=""/><path class="trace" d=""/></svg>
+        <div class="lg-foot" data-foot>NIFTY 50 · loading…</div>
+      </section>
+      <section class="lg-form">
+        <form class="lg-card" autocomplete="off">
+          <div class="lg-mark">${LOGO}</div>
+          <h2>Welcome${name ? ` back, ${esc(name.split(" ")[0])}` : ""}</h2>
+          <p class="lg-sub">Open your DynamiVest workspace</p>
+          <label for="lg-name">Display name</label>
+          <input id="lg-name" name="name" type="text" maxlength="40" placeholder="How should we greet you?" value="${esc(name)}">
+          <button type="submit" class="lg-btn">Enter workspace</button>
+          <div class="lg-meta"><span><i class="dot"></i><span data-api>Checking data…</span></span></div>
+          <p class="lg-note">Local workspace on this computer. There are no accounts or passwords; the name is only used to greet you.</p>
+        </form>
+        <div class="lg-legal">End-of-day data · Not investment advice</div>
+      </section>
     </div>`);
     document.body.append(el);
     if (reduce) el.classList.add("still");
+    const input = el.querySelector("#lg-name");
+    setTimeout(() => input.focus(), reduce ? 0 : 450);
 
-    const fmtK = (n) => (n >= 1e5 ? `${num(n / 1000, 0)}K` : num(n, 0));
-    api("/dashboard/freshness").then((f) => {
-      el.querySelector("[data-fresh]").textContent = `End-of-day data · indices to ${fmtDate(f.index_prices, { day: "numeric", month: "short", year: "numeric" })}`;
-      el.querySelectorAll("[data-n]").forEach((b) => {
-        const v = f[b.dataset.n];
-        if (v == null) return;
-        if (reduce) b.textContent = fmtK(v); else countUp(b, v, fmtK, 1400);
-      });
-    }).catch(() => {});
     cached("/dashboard/indices/NIF50/candles", 300_000).then((r) => {
       const c = r.candles.slice(-250).map((x) => x.c);
-      const lo = Math.min(...c), hi = Math.max(...c), W = 520, H = 190;
-      const pts = c.map((v, i) => [(i / (c.length - 1)) * W, 12 + (1 - (v - lo) / (hi - lo || 1)) * (H - 24)]);
-      const d = pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join("");
-      el.querySelector(".trace").setAttribute("d", d);
-      el.querySelector(".fill").setAttribute("d", `${d}L${W},${H}L0,${H}Z`);
-      const last = pts[pts.length - 1], dot = el.querySelector(".headdot");
-      dot.setAttribute("cx", last[0]); dot.setAttribute("cy", last[1]);
+      const lo = Math.min(...c), hi = Math.max(...c), W = 600, H = 160;
+      const d = c.map((v, i) => `${i ? "L" : "M"}${((i / (c.length - 1)) * W).toFixed(1)},${(10 + (1 - (v - lo) / (hi - lo || 1)) * (H - 20)).toFixed(1)}`).join("");
+      el.querySelector(".lg-chart .trace").setAttribute("d", d);
+      el.querySelector(".lg-chart .fill").setAttribute("d", `${d}L${W},${H}L0,${H}Z`);
+      el.querySelector(".lg-chart").classList.add("ready");
       const q = r.quote;
-      el.querySelector("[data-px]").textContent = num(q.last);
-      el.querySelector("[data-ch]").innerHTML = `<span class="${cls(q.change_pct)}">${pct(q.change_pct)} today</span><span class="${cls(q.returns["1Y"])}">${pct(q.returns["1Y"])} 1Y</span><span class="muted">close ${fmtDate(q.as_of, { day: "numeric", month: "short" })}</span>`;
-      el.querySelector(".in-card").classList.add("ready");
+      el.querySelector("[data-foot]").innerHTML = `NIFTY 50 <b>${num(q.last)}</b> <span class="${cls(q.change_pct)}">${pct(q.change_pct)}</span> <span class="muted">· 1Y ${pct(q.returns["1Y"])} · close ${fmtDate(q.as_of, { day: "numeric", month: "short" })}</span>`;
     }).catch(() => {});
-    cached("/dashboard/market-overview", 120_000).then((ov) => {
-      const rg = ov.regime;
-      if (rg) el.querySelector("[data-regime]").innerHTML = `Market Sentiment agent: <b>${esc(rg.regime_name)}</b> · market health ${num(rg.overall_market_health, 0)}/100 · ${esc(rg.posture || "")}`;
-    }).catch(() => {});
+    api("/dashboard/freshness").then((f) => {
+      el.querySelector("[data-api]").textContent = `Connected · ${num(f.companies, 0)} companies · prices to ${fmtDate(f.index_prices, { day: "numeric", month: "short" })}`;
+      el.querySelector(".lg-meta .dot").classList.add("ok");
+    }).catch(() => { el.querySelector("[data-api]").textContent = "API not reachable"; });
 
-    let done = false, autoT;
+    let done = false;
     const finish = () => {
       if (done) return; done = true;
-      clearTimeout(autoT);
+      settings.set("displayName", input.value.trim());
       try { sessionStorage.setItem("dv.introSeen", "1"); } catch (_) {}
       el.classList.add("leaving");
-      setTimeout(() => { el.remove(); document.removeEventListener("keydown", onKey); }, reduce ? 0 : 750);
+      setTimeout(() => el.remove(), reduce ? 0 : 500);
+      window.dispatchEvent(new Event("dv:greet"));
       resolve();
     };
-    const onKey = (e) => { if (["Enter", "Escape", " "].includes(e.key)) { e.preventDefault(); finish(); } };
-    document.addEventListener("keydown", onKey);
-    el.querySelectorAll("[data-enter]").forEach((b) => (b.onclick = finish));
-    if (!reduce) autoT = setTimeout(finish, 11000); // auto-continue; the button shows the countdown
+    el.querySelector("form").addEventListener("submit", (e) => { e.preventDefault(); finish(); });
   });
 }
 
@@ -145,6 +119,7 @@ function shell() {
         <div class="search">${icon("search")}<input type="search" placeholder="Search indices or companies" aria-label="Search" autocomplete="off"><div class="search-results hidden"></div></div>
         <div class="fresh-chip" data-fresh><span class="dot"></span><span class="txt">Loading data dates…</span></div>
         <span class="clock" data-clock></span>
+        <a class="avatar" href="#/settings" data-avatar title="Settings"></a>
       </header>
       <main class="content" id="view"></main>
     </div>
@@ -170,6 +145,14 @@ function shell() {
   }).catch(() => { app.querySelector("[data-fresh] .txt").textContent = "API unreachable"; app.querySelector("[data-api]").innerHTML = '<span class="down">●</span> API offline'; });
 
   setupSearch(app.querySelector(".search"));
+  const greet = () => {
+    const n = (settings.get("displayName") || "").trim();
+    const av = app.querySelector("[data-avatar]");
+    av.textContent = n ? n.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() : "DV";
+    av.title = n ? `${n} · Settings` : "Settings";
+  };
+  greet();
+  window.addEventListener("dv:greet", greet);
   return app;
 }
 

@@ -219,6 +219,70 @@ def _symbol_stats(df: pd.DataFrame, company_id: int, stats: Dict[str, Any]) -> D
     return out
 
 
+PATTERN_COLS = ["price_vs_ema20", "price_vs_ema50", "price_vs_ema200", "return_5d", "return_20d", "rsi_14",
+                "macd_histogram", "atr_pct", "volatility_20d", "drawdown_252d", "volume_ratio_20d"]
+
+
+def _analog_projection(mine: pd.DataFrame, seq: int = 10, top_k: int = 15, buffer: int = 60) -> Optional[Dict[str, Any]]:
+    """
+    The price paths that followed this stock's most similar past setups.
+
+    Uses the same matching as the Technical agent's pattern model (cosine
+    similarity of the last 10 days of 11 z-scored indicators, non-overlapping
+    episodes, top 15), then keeps the actual 20-day close path after each
+    match. The projection is the day-by-day median of those real paths.
+    """
+    df = mine.reset_index(drop=True)
+    n = len(df)
+    if n < seq + buffer:
+        return None
+    m = df[PATTERN_COLS].fillna(0.0).astype(float).values
+    sd = m.std(axis=0)
+    sd[sd == 0] = 1.0
+    z = (m - m.mean(axis=0)) / sd
+    cur = z[-seq:].flatten()
+    cn = np.linalg.norm(cur) or 1.0
+    cands = []
+    for i in range(seq, n - seq - buffer):
+        v = z[i - seq:i].flatten()
+        vn = np.linalg.norm(v)
+        if vn == 0:
+            continue
+        sim = float(cur @ v / (cn * vn))
+        if sim > 0.30:
+            cands.append((sim, i))
+    cands.sort(reverse=True)
+    picked: List[tuple] = []
+    for c in cands:
+        if all(abs(c[1] - p[1]) > max(seq, 20) for p in picked):
+            picked.append(c)
+        if len(picked) >= top_k:
+            break
+    closes = df["close_price"].astype(float).values
+    paths, eps = [], []
+    for sim, i in picked:
+        if i + HORIZON >= n or closes[i] <= 0:
+            continue
+        path = closes[i:i + HORIZON + 1] / closes[i]
+        paths.append(path)
+        eps.append({"date": str(df.loc[i, "d"]), "similarity": round((sim + 1) / 2, 3),
+                    "return_20d": round(float(path[-1] - 1) * 100, 2),
+                    "path": [round(float(x - 1) * 100, 3) for x in path]})
+    if len(paths) < 3:
+        return None
+    arr = np.vstack(paths)
+    q = lambda p: [round(float(x - 1) * 100, 3) for x in np.percentile(arr, p, axis=0)]
+    finals = arr[:, -1] - 1
+    return {
+        "method": "Median of the actual 20-day price paths after this stock's most similar past setups "
+                  "(same matching as the Technical agent: last 10 days of 11 indicators, non-overlapping episodes).",
+        "episodes": eps, "count": len(paths),
+        "median": q(50), "p25": q(25), "p75": q(75),
+        "up_count": int((finals > 0).sum()),
+        "median_final": round(float(np.median(finals)) * 100, 2),
+    }
+
+
 @router.get("/{symbol}", summary="Full technical picture for one stock")
 def stock(symbol: str, refresh: bool = False, years: int = Query(5, ge=1, le=10)):
     from backend.api.routes.insights import technical as technical_endpoint
@@ -258,11 +322,13 @@ def stock(symbol: str, refresh: bool = False, years: int = Query(5, ge=1, le=10)
         conn.close()
     agent = technical_endpoint(c.symbol, refresh=refresh)
     df, stats = _frame()
+    projection = _analog_projection(df[df["company_id"] == c.company_id])
     done = [e for e in evals if e["hit"] is not None]
     return {
         "symbol": c.symbol, "name": c.company_name, "sector": sector,
         "candles": candles, "agent": agent,
         "setup_history": _symbol_stats(df, c.company_id, stats),
+        "projection": projection,
         "base_rate": stats["base"], "history_window": {"from": stats["from"], "to": stats["to"], "horizon_days": HORIZON},
         "forecast_record": {
             "evaluated": len(done), "hits": sum(1 for e in done if e["hit"]),

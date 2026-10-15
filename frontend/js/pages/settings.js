@@ -16,9 +16,10 @@ export async function render(view) {
       ${row("Reduce motion", "Turns off the ticker scroll and most animations.", sw("reduceMotion"))}
       ${row("Number format", "Indian grouping (1,23,456.00) or international (123,456.00).", sel("numberFormat", [["en-IN", "Indian"], ["en-US", "International"]]))}
     </section>
-    <section class="panel"><div class="panel-h"><h3>Intro animation</h3></div>
-      ${row("Show the intro", "The welcome animation when you open DynamiVest.", sel("intro", [["always", "Every time"], ["session", "Once per browser session"], ["never", "Never"]]))}
-      ${row("Replay it now", "Watch the intro again.", `<button class="btn" data-replay>Replay</button>`)}
+    <section class="panel"><div class="panel-h"><h3>Sign-in screen</h3></div>
+      ${row("Show the sign-in screen", "The welcome screen when you open DynamiVest.", sel("intro", [["always", "Every time"], ["session", "Once per browser session"], ["never", "Never"]]))}
+      ${row("Display name", "Used to greet you; there are no accounts.", `<input type="text" data-k="displayName" value="${esc(settings.get("displayName") || "")}" maxlength="40" style="background:var(--panel-2);color:var(--text);border:1px solid var(--border);border-radius:3px;padding:6px 10px">`)}
+      ${row("Show it now", "Open the sign-in screen again.", `<button class="btn" data-replay>Open</button>`)}
     </section>
     <section class="panel"><div class="panel-h"><h3>News</h3></div>
       ${row("News column refresh", "How often the page re-reads news from the database.", sel("newsPollSeconds", [[30, "Every 30 seconds"], [60, "Every minute"], [120, "Every 2 minutes"], [300, "Every 5 minutes"]]))}
@@ -46,6 +47,7 @@ export async function render(view) {
     if (k === "newsPollSeconds") v = +v;
     settings.set(k, v);
     if (["theme", "reduceMotion"].includes(k)) applyTheme();
+    if (k === "displayName") window.dispatchEvent(new Event("dv:greet"));
     if (k === "numberFormat") invalidate("");
   });
   wrap.querySelector("[data-replay]").onclick = () => window.dispatchEvent(new Event("dv:intro"));
