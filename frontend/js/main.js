@@ -1,15 +1,15 @@
 // App shell: intro animation, sidebar navigation, hash router, global search, freshness chip, clock.
-import { api, cached, esc, num, pct, cls, fmtDate, h, icon, settings, applyTheme, LOGO } from "./util.js";
+import { api, cached, esc, num, pct, cls, fmtDate, h, icon, settings, applyTheme, countUp, LOGO } from "./util.js";
 import * as home from "./pages/home.js";
 import * as indices from "./pages/indices.js";
 import * as settingsPage from "./pages/settings.js";
 import { hub, placeholder, newsPage, MODULES } from "./pages/modules.js";
+import * as fundamental from "./pages/fundamental.js";
 
 applyTheme();
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyTheme);
 
 // ------------------------------------------------------------------ intro
-const TAGLINE = "Trading feels hard? We've got you covered.";
 
 function shouldShowIntro() {
   const mode = settings.get("intro");
@@ -21,76 +21,94 @@ function shouldShowIntro() {
 function playIntro() {
   return new Promise((resolve) => {
     const reduce = settings.get("reduceMotion") || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const words = (t, cls = "") => t.split(" ").map((w, i) => `<span class="w ${cls}" style="--i:${i}">${esc(w)}</span>`).join(" ");
     const el = h(`<div id="intro" role="dialog" aria-label="Welcome to DynamiVest">
+      <div class="mesh"><i></i><i></i><i></i></div>
       <div class="intro-grid"></div>
-      <div class="intro-ticker" data-tick></div>
-      <svg class="intro-line" viewBox="0 0 1200 300" preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <linearGradient id="introStroke" x1="0" x2="1"><stop offset="0" stop-color="#4f7dff" stop-opacity=".2"/><stop offset=".6" stop-color="#7aa2ff"/><stop offset="1" stop-color="#b59bff"/></linearGradient>
-          <linearGradient id="introFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#5b8cff" stop-opacity=".22"/><stop offset="1" stop-color="#5b8cff" stop-opacity="0"/></linearGradient>
-        </defs>
-        <path class="fillarea" d=""/><path class="trace" d=""/>
-      </svg>
-      <div class="intro-center">
-        <div class="intro-logo">${LOGO}</div>
-        <h1 class="intro-word">DynamiVest</h1>
-        <div class="intro-tag"><span data-type></span><span class="caret"></span></div>
-        <div class="intro-sub">Four specialist agents. One clear view of the market.</div>
-        <div class="intro-enter"><button class="btn-enter">Enter the dashboard →</button></div>
-      </div>
-      <button class="intro-skip">Skip intro</button>
+      <header class="in-top">
+        <div class="in-brand">${LOGO}<span>DynamiVest</span></div>
+        <span class="in-pill"><span class="dot"></span><span data-fresh>Loading data…</span></span>
+      </header>
+      <main class="in-main">
+        <section class="in-copy">
+          <div class="in-eyebrow">Multi-agent research for Indian equities</div>
+          <h1 class="in-h1"><span class="ln">${words("Trading feels hard?")}</span><span class="ln grad">${words("We've got you covered.", "g")}</span></h1>
+          <p class="in-lead">Four specialist agents read the charts, the financial statements, the news and the whole market. A risk &amp; reward engine weighs what they find, and the portfolio agents turn it into positions. Every number comes from your own database.</p>
+          <div class="in-cta">
+            <button class="btn-enter" data-enter><span>Enter dashboard</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg><i class="auto"></i></button>
+            <button class="in-ghost" data-enter>Skip intro <kbd>Enter</kbd></button>
+          </div>
+          <div class="in-stats">
+            <div><b data-n="companies">—</b><span>NIFTY 500 companies</span></div>
+            <div><b data-n="statements">—</b><span>financial statements</span></div>
+            <div><b data-n="news_items">—</b><span>news items &amp; filings</span></div>
+            <div><b data-n="agent_analyses">—</b><span>agent analyses stored</span></div>
+          </div>
+        </section>
+        <section class="in-card">
+          <div class="in-card-h"><div><div class="muted" style="font-size:11px;font-weight:600;letter-spacing:.06em">NIFTY 50 · 1 YEAR</div>
+            <div class="in-px" data-px>—</div></div><div class="in-ch" data-ch></div></div>
+          <svg class="in-chart" viewBox="0 0 520 190" preserveAspectRatio="none" aria-hidden="true">
+            <defs><linearGradient id="inFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#5b8cff" stop-opacity=".35"/><stop offset="1" stop-color="#5b8cff" stop-opacity="0"/></linearGradient>
+              <linearGradient id="inStroke" x1="0" x2="1"><stop offset="0" stop-color="#5b8cff"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs>
+            <g class="gl">${[38, 76, 114, 152].map((y) => `<line x1="0" x2="520" y1="${y}" y2="${y}"/>`).join("")}</g>
+            <path class="fill" d=""/><path class="trace" d=""/><circle class="headdot" r="4" cx="-10" cy="-10"/>
+          </svg>
+          <div class="in-pipe">
+            ${[["Technical", "technical"], ["Fundamental", "fundamental"], ["News", "sentiment"], ["Market", "market"]].map(([l, ic], i) => `<div class="ag" style="--i:${i}">${icon(ic)}<span>${l}</span><em>✓</em></div>`).join("")}
+            <div class="flow"><span></span></div>
+            <div class="ag big" style="--i:4">${icon("risk")}<span>Risk &amp; Reward</span><em>✓</em></div>
+            <div class="ag big" style="--i:5">${icon("portfolio")}<span>Portfolio</span><em>✓</em></div>
+          </div>
+          <div class="in-regime" data-regime>&nbsp;</div>
+        </section>
+      </main>
+      <footer class="in-foot">End-of-day data · Not investment advice · Built on point-in-time, validated models</footer>
     </div>`);
     document.body.append(el);
+    if (reduce) el.classList.add("still");
 
-    // A climbing, noisy path for the background trace (decorative only).
-    let y = 230, d = "M0," + y, pts = [];
-    for (let x = 0; x <= 1200; x += 20) {
-      y += (Math.sin(x / 70) * 9) + (Math.random() - 0.62) * 22;
-      y = Math.max(40, Math.min(270, y));
-      pts.push([x, y]);
-    }
-    d = pts.map((p, i) => `${i ? "L" : "M"}${p[0]},${p[1].toFixed(1)}`).join("");
-    el.querySelector(".trace").setAttribute("d", d);
-    el.querySelector(".fillarea").setAttribute("d", d + "L1200,300L0,300Z");
-
-    // Real numbers on the intro's top line.
-    cached("/dashboard/indices", 120_000).then((qs) => {
-      const pick = qs.filter((q) => ["NIF50", "SNSXSENSEX", "NIFBAN", "INDVIX"].includes(q.symbol));
-      el.querySelector("[data-tick]").innerHTML = pick.map((q) => `${esc(q.name)} ${num(q.last)} <span style="color:${q.change_pct >= 0 ? "#22c38e" : "#f0525a"}">${pct(q.change_pct)}</span>`).join(" &nbsp;·&nbsp; ")
-        + (pick[0] ? ` &nbsp;·&nbsp; close of ${fmtDate(pick[0].as_of)}` : "");
+    const fmtK = (n) => (n >= 1e5 ? `${num(n / 1000, 0)}K` : num(n, 0));
+    api("/dashboard/freshness").then((f) => {
+      el.querySelector("[data-fresh]").textContent = `End-of-day data · indices to ${fmtDate(f.index_prices, { day: "numeric", month: "short", year: "numeric" })}`;
+      el.querySelectorAll("[data-n]").forEach((b) => {
+        const v = f[b.dataset.n];
+        if (v == null) return;
+        if (reduce) b.textContent = fmtK(v); else countUp(b, v, fmtK, 1400);
+      });
+    }).catch(() => {});
+    cached("/dashboard/indices/NIF50/candles", 300_000).then((r) => {
+      const c = r.candles.slice(-250).map((x) => x.c);
+      const lo = Math.min(...c), hi = Math.max(...c), W = 520, H = 190;
+      const pts = c.map((v, i) => [(i / (c.length - 1)) * W, 12 + (1 - (v - lo) / (hi - lo || 1)) * (H - 24)]);
+      const d = pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join("");
+      el.querySelector(".trace").setAttribute("d", d);
+      el.querySelector(".fill").setAttribute("d", `${d}L${W},${H}L0,${H}Z`);
+      const last = pts[pts.length - 1], dot = el.querySelector(".headdot");
+      dot.setAttribute("cx", last[0]); dot.setAttribute("cy", last[1]);
+      const q = r.quote;
+      el.querySelector("[data-px]").textContent = num(q.last);
+      el.querySelector("[data-ch]").innerHTML = `<span class="${cls(q.change_pct)}">${pct(q.change_pct)} today</span><span class="${cls(q.returns["1Y"])}">${pct(q.returns["1Y"])} 1Y</span><span class="muted">close ${fmtDate(q.as_of, { day: "numeric", month: "short" })}</span>`;
+      el.querySelector(".in-card").classList.add("ready");
+    }).catch(() => {});
+    cached("/dashboard/market-overview", 120_000).then((ov) => {
+      const rg = ov.regime;
+      if (rg) el.querySelector("[data-regime]").innerHTML = `Market Sentiment agent: <b>${esc(rg.regime_name)}</b> · market health ${num(rg.overall_market_health, 0)}/100 · ${esc(rg.posture || "")}`;
     }).catch(() => {});
 
-    let done = false;
+    let done = false, autoT;
     const finish = () => {
       if (done) return; done = true;
+      clearTimeout(autoT);
       try { sessionStorage.setItem("dv.introSeen", "1"); } catch (_) {}
       el.classList.add("leaving");
-      setTimeout(() => { el.remove(); document.removeEventListener("keydown", onKey); }, reduce ? 0 : 650);
+      setTimeout(() => { el.remove(); document.removeEventListener("keydown", onKey); }, reduce ? 0 : 750);
       resolve();
     };
-    const onKey = (e) => { if (["Enter", "Escape", " "].includes(e.key)) finish(); };
+    const onKey = (e) => { if (["Enter", "Escape", " "].includes(e.key)) { e.preventDefault(); finish(); } };
     document.addEventListener("keydown", onKey);
-    el.querySelector(".btn-enter").onclick = finish;
-    el.querySelector(".intro-skip").onclick = finish;
-
-    const typeEl = el.querySelector("[data-type]");
-    if (reduce) {
-      typeEl.textContent = TAGLINE;
-      el.querySelector(".intro-sub").classList.add("show");
-      el.querySelector(".intro-enter").classList.add("show");
-      return;
-    }
-    let i = 0;
-    setTimeout(function type() {
-      if (done) return;
-      typeEl.textContent = TAGLINE.slice(0, ++i);
-      if (i < TAGLINE.length) setTimeout(type, TAGLINE[i - 1] === "?" ? 380 : 38);
-      else {
-        el.querySelector(".intro-sub").classList.add("show");
-        setTimeout(() => el.querySelector(".intro-enter").classList.add("show"), 350);
-        setTimeout(finish, 2600); // auto-enter if the visitor does nothing
-      }
-    }, 950);
+    el.querySelectorAll("[data-enter]").forEach((b) => (b.onclick = finish));
+    if (!reduce) autoT = setTimeout(finish, 11000); // auto-continue; the button shows the countdown
   });
 }
 
@@ -102,7 +120,7 @@ const NAV = [
   { href: "#/news", icon: "news", label: "News", match: "news" },
   { href: "#/m/screener", icon: "screener", label: "Screener", match: "m/screener", soon: true },
   { section: "Specialist agents" },
-  ...MODULES.filter((m) => m.specialist).map((m) => ({ href: `#/m/${m.id}`, icon: m.icon, label: m.label, match: `m/${m.id}`, soon: true })),
+  ...MODULES.filter((m) => m.specialist).map((m) => ({ href: `#/m/${m.id}`, icon: m.icon, label: m.label, match: `m/${m.id}`, soon: m.id !== "fundamental" })),
   { section: "Decision agents" },
   ...MODULES.filter((m) => !m.specialist && m.id !== "screener").map((m) => ({ href: `#/m/${m.id}`, icon: m.icon, label: m.label, match: `m/${m.id}`, soon: true })),
 ];
@@ -169,7 +187,7 @@ function setupSearch(box) {
     const ql = q.toLowerCase();
     items = qs.filter((x) => x.available && (x.name.toLowerCase().includes(ql) || x.symbol.toLowerCase().includes(ql))).slice(0, 4)
       .map((x) => ({ title: x.name, sub: num(x.last), kind: "Index", href: `#/indices/${x.symbol}` }))
-      .concat(cs.map((c) => ({ title: c.symbol, sub: c.name, kind: "Company", href: `/ui/classic/#${encodeURIComponent(c.symbol)}/overview` })));
+      .concat(cs.map((c) => ({ title: c.symbol, sub: c.name, kind: "Company", href: `#/m/fundamental/${encodeURIComponent(c.symbol)}` })));
     idx = items.length ? 0 : -1;
     paint();
   });
@@ -198,8 +216,10 @@ let current = null;
 async function route() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
   const key = parts[0] || "";
-  const page = ROUTES[key] || home;
-  const params = parts.slice(1);
+  let page = ROUTES[key] || home;
+  let params = parts.slice(1);
+  // Agent pages that have been designed replace their placeholder.
+  if (key === "m" && params[0] === "fundamental") { page = fundamental; params = params.slice(1); }
   if (current && current.destroy) current.destroy();
   current = null;
   const view = document.getElementById("view");
@@ -208,7 +228,7 @@ async function route() {
   const t = typeof page.title === "function" ? page.title(params) : page.title;
   document.querySelector(".topbar h1").textContent = t;
   document.title = `${t} · DynamiVest`;
-  const match = key === "m" ? `m/${params[0]}` : key;
+  const match = key === "m" ? `m/${parts[1]}` : key;
   document.querySelectorAll(".nav a[data-match]").forEach((a) => a.classList.toggle("active", a.dataset.match === match));
   window.scrollTo(0, 0);
   try { current = (await page.render(view, params)) || null; }

@@ -37,10 +37,10 @@ function facts(mod, data) {
   ];
 }
 
-function hcard(mod, data, href) {
+function hcard(mod, data, href, ready) {
   const f = facts(mod, data);
   return `<a class="hcard" href="${href}">
-    ${mod.specialist ? '<span class="badge accent tag">Specialist</span>' : ""}
+    ${ready ? '<span class="badge up tag">Ready</span>' : mod.specialist ? '<span class="badge accent tag">Specialist</span>' : ""}
     <div class="ic">${icon(mod.icon)}</div><h3>${esc(mod.label)}</h3><p>${esc(mod.blurb)}</p>
     <div class="facts">${f.map(([k, v]) => `<div><b>${v}</b>${esc(k)}</div>`).join("")}</div></a>`;
 }
@@ -60,7 +60,7 @@ export const hub = {
       { id: "news", label: "News", icon: "news", blurb: "Headlines and exchange filings as they reach the database.", href: "#/news" },
     ];
     wrap.querySelector("[data-cards]").innerHTML =
-      MODULES.map((m) => hcard(m, data, `#/m/${m.id}`)).join("") +
+      MODULES.map((m) => hcard(m, data, `#/m/${m.id}`, m.id === "fundamental")).join("") +
       extra.map((m) => `<a class="hcard" href="${m.href}"><div class="ic">${icon(m.icon)}</div><h3>${m.label}</h3><p>${m.blurb}</p><div class="facts"><div><b>Open</b>ready now</div></div></a>`).join("");
   },
 };

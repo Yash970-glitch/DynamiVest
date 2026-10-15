@@ -1,36 +1,51 @@
-// Index chart panel: header quote, toolbar, canvas chart, TradingView-style performance tiles, key stats.
+// Index chart panel: header quote, TradingView-style toolbar and chart, TradingView-style performance tiles, key stats.
 import { cached, esc, num, pct, signed, cls, fmtDate, h, icon } from "../util.js";
 import { PriceChart, EMA_COLORS } from "../chart.js";
 
 const RANGES = ["1M", "3M", "6M", "YTD", "1Y", "3Y", "5Y", "ALL"];
 const PERF = ["1D", "1W", "1M", "3M", "6M", "YTD", "1Y", "3Y", "5Y"];
+const CANDLE_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="3" y="4" width="3" height="7" rx=".5"/><rect x="4.25" y="2" width=".5" height="11"/><rect x="10" y="6" width="3" height="5" rx=".5"/><rect x="11.25" y="4" width=".5" height="10"/></svg>';
+const LINE_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 12l4-4 3 2 5-6"/></svg>';
+const AREA_ICON = '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 12l4-4 3 2 5-6v12H2z" fill="currentColor" opacity=".35"/><path d="M2 12l4-4 3 2 5-6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
 
 export function indexChartPanel({ fullPage = false } = {}) {
   const root = h(`<section class="panel chart-panel">
     <div class="panel-h">
       <div class="chart-title"><div class="skeleton" style="width:260px;height:30px"></div></div>
-      <div class="chart-toolbar">
-        <div class="seg" data-k="range">${RANGES.map((r) => `<button data-v="${r}" class="${r === "1Y" ? "on" : ""}">${r}</button>`).join("")}</div>
-        <div class="seg" data-k="type">
-          <button data-v="candle" class="on" title="Candles">Candles</button><button data-v="line" title="Line">Line</button><button data-v="area" title="Area">Area</button>
-        </div>
-        <div class="seg" data-k="ema">${[20, 50, 200].map((s) => `<button data-v="${s}" class="${s === 50 ? "on" : ""}" title="Exponential moving average"><span style="color:${EMA_COLORS[s]}">●</span> EMA ${s}</button>`).join("")}</div>
-        ${fullPage ? "" : `<a class="btn" data-open href="#/indices">${icon("external", 'width="14" height="14" style="vertical-align:-2px"')} Full view</a>`}
+      ${fullPage ? "" : `<a class="btn" data-open href="#/indices" style="margin-left:auto">${icon("external", 'width="14" height="14" style="vertical-align:-2px"')} Full view</a>`}
+    </div>
+    <div class="tv-toolbar">
+      <div class="seg" data-k="interval" title="Candle interval">${[["D", "1D"], ["W", "1W"], ["M", "1M"]].map(([v, l]) => `<button data-v="${v}" class="${v === "D" ? "on" : ""}">${l}</button>`).join("")}</div>
+      <span class="sep"></span>
+      <div class="seg" data-k="type">
+        <button data-v="candle" class="on" title="Candles">${CANDLE_ICON}</button><button data-v="line" title="Line">${LINE_ICON}</button><button data-v="area" title="Area">${AREA_ICON}</button>
       </div>
+      <span class="sep"></span>
+      <div class="seg" data-k="ema">${[20, 50, 200].map((s) => `<button data-v="${s}" class="${s === 50 ? "on" : ""}" title="Exponential moving average"><span style="color:${EMA_COLORS[s]}">●</span> EMA ${s}</button>`).join("")}</div>
+      <span class="sep"></span>
+      <div class="seg"><button data-act="log" title="Logarithmic price scale">Log</button><button data-act="fit" title="Show all history">Fit</button></div>
     </div>
     <div class="chart-box"></div>
-    <div class="note" style="padding:0 16px 8px;text-align:right">Drag to pan · Ctrl/⌘ + scroll or pinch to zoom · hover for OHLC</div>
+    <div class="tv-bottom">
+      <div class="seg seg-flat" data-k="range">${RANGES.map((r) => `<button data-v="${r}" class="${r === "1Y" ? "on" : ""}">${r}</button>`).join("")}</div>
+      <span class="note">Drag to pan · scroll or pinch to zoom · drag the price or time axis to stretch it</span>
+    </div>
     <div class="perf"></div>
     <div class="stats"></div>
   </section>`);
+  const segOn = (k, v) => root.querySelectorAll(`[data-k="${k}"] button`).forEach((b) => b.classList.toggle("on", b.dataset.v === v));
   const chart = new PriceChart(root.querySelector(".chart-box"), {
-    onRange: (r) => root.querySelectorAll('[data-k="range"] button').forEach((b) => b.classList.toggle("on", b.dataset.v === r)),
+    onRange: (r) => segOn("range", r),
+    onInterval: (iv) => segOn("interval", iv),
   });
   root.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
     const k = b.parentElement.dataset.k, v = b.dataset.v;
     if (k === "range") chart.setRange(v);
-    if (k === "type") { chart.setType(v); b.parentElement.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); }
+    if (k === "interval") { chart.setInterval(v); }
+    if (k === "type") { chart.setType(v); segOn("type", v); }
     if (k === "ema") { chart.toggleEma(+v); b.classList.toggle("on"); }
+    if (b.dataset.act === "log") { b.classList.toggle("on"); chart.setLog(b.classList.contains("on")); }
+    if (b.dataset.act === "fit") chart.fit();
   }));
 
   let current = null;

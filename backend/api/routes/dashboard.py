@@ -450,6 +450,10 @@ def freshness():
         "fundamentals": "SELECT MAX(analysis_timestamp) FROM agent_analyses WHERE agent_type = 'FUNDAMENTAL'",
         "market_analysis": "SELECT MAX(data_as_of) FROM agent_analyses WHERE agent_type = 'MARKET_INTELLIGENCE' AND status = 'COMPLETED'",
         "companies": "SELECT COUNT(*) FROM companies",
+        "news_items": "SELECT COUNT(*) FROM news_items",
+        "statements": "SELECT (SELECT COUNT(*) FROM income_statement) + (SELECT COUNT(*) FROM balance_sheet) + (SELECT COUNT(*) FROM cash_flow_statement)",
+        "agent_analyses": "SELECT COUNT(*) FROM agent_analyses WHERE status = 'COMPLETED'",
+        "indices": "SELECT COUNT(DISTINCT index_id) FROM index_price_history",
     }
     conn = get_connection()
     try:
@@ -583,3 +587,44 @@ def refresh_now():
         if _FEED["running"]:
             return {"status": "already_running", "state": dict(_FEED)}
     return {"status": "done", "result": refresh_feeds_once(), "state": _feed_state()}
+
+
+@router.get("/stock-tape", summary="Last close and daily change for an index's constituent stocks")
+def stock_tape(index: str = Query("NIF50"), limit: int = Query(60, ge=1, le=500)):
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            WITH members AS (
+                SELECT c.company_id, c.symbol, c.company_name
+                FROM index_constituents ic
+                JOIN market_indexes i ON i.index_id = ic.index_id
+                JOIN companies c ON c.company_id = ic.company_id
+                WHERE i.index_symbol = %s AND ic.effective_to IS NULL
+            ),
+            last2 AS (
+                SELECT m.symbol, m.company_name, p.candle_datetime, p.close_price,
+                       ROW_NUMBER() OVER (PARTITION BY m.company_id ORDER BY p.candle_datetime DESC) AS rn
+                FROM members m
+                JOIN price_history_clean p ON p.company_id = m.company_id AND p.timeframe = '1d'
+                WHERE p.candle_datetime > (SELECT MAX(candle_datetime) FROM price_history_clean) - INTERVAL '20 days'
+            )
+            SELECT a.symbol, a.company_name, (a.candle_datetime AT TIME ZONE 'Asia/Kolkata')::date,
+                   a.close_price, b.close_price, (b.candle_datetime AT TIME ZONE 'Asia/Kolkata')::date
+            FROM last2 a LEFT JOIN last2 b ON b.symbol = a.symbol AND b.rn = 2
+            WHERE a.rn = 1
+            ORDER BY a.symbol
+            LIMIT %s
+            """,
+            (index.upper(), limit),
+        )
+        rows = []
+        for sym, name, d, c, pc, pd in cur.fetchall():
+            gap = pd is not None and (d - pd).days > GAP_DAYS
+            rows.append({"symbol": sym, "name": name, "as_of": d, "last": _f(c),
+                         "change_pct": None if gap else _pct(_f(c), _f(pc))})
+        as_of = max((r["as_of"] for r in rows), default=None)
+        return {"index": index.upper(), "as_of": as_of, "items": [r for r in rows if r["as_of"] == as_of]}
+    finally:
+        conn.close()

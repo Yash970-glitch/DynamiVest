@@ -7,6 +7,10 @@ const SOURCE = {
 };
 const KINDS = [["headlines", "Headlines"], ["filings", "Exchange filings"], ["all", "All"]];
 
+// Some feeds deliver titles with HTML entities already escaped ("&amp;").
+const _ta = document.createElement("textarea");
+function decode(t) { _ta.innerHTML = t || ""; return _ta.value; }
+
 function safeUrl(u) { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch (_) { return null; } }
 
 function itemHtml(it, fresh) {
@@ -21,19 +25,21 @@ function itemHtml(it, fresh) {
   </a>`;
 }
 
-export function newsFeed({ limit = 40, full = false } = {}) {
+export function newsFeed({ limit = 40, full = false, compact = false } = {}) {
   let kind = settings.get("newsKind");
-  const root = h(`<section class="panel news"${full ? ' style="max-height:none"' : ""}>
+  if (compact && kind === "all") kind = "headlines";
+  const root = h(`<section class="panel news${compact ? " compact" : ""}"${full ? ' style="max-height:none"' : ""}>
     <div class="panel-h">
-      <h2>Market news</h2>
+      <h2>${compact ? "Latest news" : "Market news"}</h2>
       <span class="live" style="margin-left:auto" title="The list re-reads the database on a fixed interval">
         <svg class="ring" viewBox="0 0 20 20"><circle class="bg" cx="10" cy="10" r="8"/><circle class="fg" cx="10" cy="10" r="8" stroke-dasharray="50.3" stroke-dashoffset="0"/></svg>
         <span class="cd"></span></span>
       <button class="btn" data-refresh title="Fetch the Economic Times and Moneycontrol feeds now" style="padding:4px 8px">${icon("refresh", 'width="14" height="14" style="vertical-align:-2px"')}</button>
     </div>
-    <div class="news-tabs"><div class="seg">${KINDS.map(([k, l]) => `<button data-k="${k}" class="${k === kind ? "on" : ""}">${l}</button>`).join("")}</div></div>
+    <div class="news-tabs"><div class="seg">${KINDS.filter(([k]) => !compact || k !== "all").map(([k, l]) => `<button data-k="${k}" class="${k === kind ? "on" : ""}">${compact && k === "filings" ? "Filings" : l}</button>`).join("")}</div>
+      ${compact ? '<a href="#/news" class="note" style="margin-left:auto">All news →</a>' : ""}</div>
     <div class="news-list"><div style="padding:14px">${'<div class="skeleton" style="height:46px;margin-bottom:10px"></div>'.repeat(6)}</div></div>
-    <div class="note" style="padding:8px 14px;border-top:1px solid var(--border)" data-foot></div>
+    <div class="note${compact ? " hidden" : ""}" style="padding:8px 14px;border-top:1px solid var(--border)" data-foot></div>
   </section>`);
   const list = root.querySelector(".news-list");
   const foot = root.querySelector("[data-foot]");
@@ -51,6 +57,11 @@ export function newsFeed({ limit = 40, full = false } = {}) {
     try {
       const params = new URLSearchParams({ kind, limit });
       const res = await api(`/dashboard/news?${params}`);
+      // Feeds sometimes carry the same headline twice under different links.
+      const seen = new Set([...list.querySelectorAll(".news-item .title")].map((e) => e.textContent.trim().toLowerCase()));
+      if (initial || maxId == null) seen.clear();
+      res.items.forEach((it) => (it.title = decode(it.title)));
+      res.items = res.items.filter((it) => { const k = it.title.trim().toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
       footer(res.auto_refresh);
       if (initial || maxId == null) {
         list.innerHTML = res.items.length ? res.items.map((it) => itemHtml(it, false)).join("") : `<div class="empty-state">No ${kind} stored yet.</div>`;

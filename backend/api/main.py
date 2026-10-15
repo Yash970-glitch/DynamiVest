@@ -16,6 +16,7 @@ from backend.api.routes.portfolio import router as portfolio_router
 from backend.api.routes.runs import router as runs_router
 from backend.api.routes.insights import router as insights_router
 from backend.api.routes.dashboard import router as dashboard_router, start_feed_refresher
+from backend.api.routes.fundamentals import router as fundamentals_router
 
 app = FastAPI(
     title="DynamiVest AI Portfolio Management API",
@@ -57,6 +58,14 @@ async def _api_key_guard(request: Request, call_next):
             return JSONResponse(status_code=401, content={"detail": "Missing or invalid X-API-Key"})
     return await call_next(request)
 
+@app.middleware("http")
+async def _ui_revalidate(request: Request, call_next):
+    # The web app is plain ES modules; make browsers revalidate them so edits show up on reload.
+    response = await call_next(request)
+    if request.url.path.startswith("/ui"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
 # Mount API v1 Routers
 app.include_router(health_router, prefix="/api/v1")
 app.include_router(analysis_router, prefix="/api/v1")
@@ -64,6 +73,7 @@ app.include_router(portfolio_router, prefix="/api/v1")
 app.include_router(runs_router, prefix="/api/v1")
 app.include_router(insights_router, prefix="/api/v1")
 app.include_router(dashboard_router, prefix="/api/v1")
+app.include_router(fundamentals_router, prefix="/api/v1")
 
 
 @app.on_event("startup")

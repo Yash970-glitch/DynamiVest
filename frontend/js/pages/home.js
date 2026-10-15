@@ -1,15 +1,46 @@
-// Home: ticker tape, major index cards, featured chart with performance, market pulse, news column.
+// Home: stock ticker, index cards with a compact news box, volatility + commodities strip,
+// featured chart with performance, and the market pulse.
 import { cached, esc, num, pct, cls, fmtDate, h, sparkline, settings, countUp, heatColor, daysBetween } from "../util.js";
 import { indexChartPanel } from "../components/indexChart.js";
 import { newsFeed } from "../components/newsFeed.js";
 
 export const title = "Home";
 
-function tape(quotes) {
-  const items = quotes.filter((q) => q.available).map((q) => `
-    <div class="tape-item" data-sym="${esc(q.symbol)}"><b>${esc(q.name)}</b><span>${num(q.last)}</span>
-    <span class="${cls(q.change_pct)}">${q.gap ? '<span class="flat">gap</span>' : pct(q.change_pct)}</span></div>`).join("");
-  return `<div class="tape" aria-label="Index ticker"><div class="tape-track">${items}${items}</div></div>`;
+function tape(t) {
+  const items = t.items.map((q) => `
+    <a class="tape-item" href="#/m/fundamental/${encodeURIComponent(q.symbol)}" title="${esc(q.name)}"><b>${esc(q.symbol)}</b><span>${num(q.last)}</span>
+    <span class="${cls(q.change_pct)}">${q.change_pct == null ? "—" : `${q.change_pct > 0 ? "▲" : q.change_pct < 0 ? "▼" : ""} ${pct(q.change_pct)}`}</span></a>`).join("");
+  return `<div class="tape" aria-label="Stock ticker"><div class="tape-label">NIFTY 50<small>close ${fmtDate(t.as_of, { day: "numeric", month: "short" })}</small></div>
+    <div class="tape-viewport"><div class="tape-track">${items}${items}</div></div></div>`;
+}
+
+function vixLevel(v) {
+  if (v < 12) return ["Very calm", "up"];
+  if (v < 16) return ["Normal", "up"];
+  if (v < 20) return ["Elevated", "warn"];
+  if (v < 25) return ["High fear", "down"];
+  return ["Extreme fear", "down"];
+}
+
+function vixTile(v) {
+  if (!v) return "";
+  const [lvl, c] = vixLevel(v.last);
+  return `<div class="mtile vix" data-sym="INDVIX" title="India VIX measures expected 30-day volatility of NIFTY 50. Higher means more fear.">
+    <div class="mt-h"><span>India VIX</span><span class="badge ${c}">${lvl}</span></div>
+    <div class="mt-p">${num(v.last)} <span class="${cls(-v.change_pct)}" style="font-size:12px;font-weight:600">${v.change_pct > 0 ? "▲" : "▼"} ${num(Math.abs(v.change_pct), 2)}%</span></div>
+    <div class="meter sm"><div class="pin" style="left:${v.percentile_1y}%"></div></div>
+    <div class="meter-l"><span>Calm</span><span>${num(v.percentile_1y, 0)}th pct · 1y</span><span>Fear</span></div>
+  </div>`;
+}
+
+function assetTile(q) {
+  const unit = q.symbol === "USDINR" ? "₹ per $" : "USD";
+  return `<div class="mtile" data-sym="${esc(q.symbol)}">
+    <div class="mt-h"><span>${esc(q.name.replace(/ \(.*\)/, ""))}</span><span class="muted" style="font-size:10.5px">${unit}</span></div>
+    <div class="mt-p">${num(q.last)} <span class="${cls(q.change_pct)}" style="font-size:12px;font-weight:600">${pct(q.change_pct)}</span></div>
+    ${sparkline((q.spark || []).slice(-40), 160, 26)}
+    <div class="mt-r"><span>1M <b class="${cls(q.returns["1M"])}">${pct(q.returns["1M"], 1)}</b></span><span>1Y <b class="${cls(q.returns["1Y"])}">${pct(q.returns["1Y"], 1)}</b></span></div>
+  </div>`;
 }
 
 function card(q, sel) {
@@ -91,22 +122,10 @@ function breadthPanel(sb, ib) {
     </div></section>`;
 }
 
-function vixPanel(v) {
-  if (!v) return "";
-  return `<section class="panel span-6">
-    <div class="panel-h"><h3>Volatility · India VIX</h3><span class="asof">${fmtDate(v.as_of)}</span></div>
-    <div class="panel-b">
-      <div style="display:flex;align-items:baseline;gap:10px"><span class="bignum">${num(v.last)}</span><span class="${cls(-v.change_pct)}" title="Rising VIX shown red">${pct(v.change_pct)}</span></div>
-      <div class="meter"><div class="pin" style="left:${v.percentile_1y}%"></div></div>
-      <div class="meter-l"><span>Calm</span><span>${num(v.percentile_1y, 0)}th percentile of last year</span><span>Fearful</span></div>
-      <div class="kv"><span class="k">52-week range</span><span class="v">${num(v.low_52w)} – ${num(v.high_52w)}</span></div>
-    </div></section>`;
-}
-
 function tonePanel(ns) {
   if (!ns || !ns.available) return "";
   const g = ns.headlines, t = g.total || 1;
-  return `<section class="panel span-6">
+  return `<section class="panel span-4">
     <div class="panel-h"><h3>News tone</h3><span class="asof">Last ${ns.window_days} days</span></div>
     <div class="panel-b">
       <div style="display:flex;align-items:baseline;gap:10px"><span class="bignum">${num(g.total, 0)}</span><span class="muted">headlines scored</span></div>
@@ -120,17 +139,8 @@ function tonePanel(ns) {
     </div></section>`;
 }
 
-function crossPanel(xs) {
-  if (!xs || !xs.length) return "";
-  return `<section class="panel span-12">
-    <div class="panel-h"><h3>Cross-asset</h3><span class="asof">${fmtDate(xs[0].as_of)}</span></div>
-    <div class="panel-b"><div class="xasset">${xs.map((x) => `
-      <div data-sym="${esc(x.symbol)}"><div class="n">${esc(x.name)}</div><div class="p">${num(x.last)}</div>
-      <div class="r"><span class="${cls(x.change_pct)}">1D ${pct(x.change_pct)}</span><span class="${cls(x.returns["1M"])}">1M ${pct(x.returns["1M"], 1)}</span></div></div>`).join("")}</div></div></section>`;
-}
-
 function heatPanel(rows, period) {
-  return `<section class="panel span-12" data-heat>
+  return `<section class="panel span-8" data-heat>
     <div class="panel-h"><h3>Sector heatmap</h3>
       <div class="seg" style="margin-left:12px">${["1D", "1W", "1M", "3M"].map((p) => `<button data-p="${p}" class="${p === period ? "on" : ""}">${p}</button>`).join("")}</div>
       <span class="asof">Index closes as of ${fmtDate(rows[0] && rows[0].as_of)} · hatched = not available because of a data gap</span></div>
@@ -153,21 +163,22 @@ function rotationPanel(rg) {
 }
 
 export async function render(view) {
-  const wrap = h(`<div class="home">
-    <div class="home-main">
-      <div data-tape><div class="skeleton" style="height:40px"></div></div>
-      <div class="cards" data-cards>${'<div class="skeleton" style="height:112px"></div>'.repeat(7)}</div>
-      <div data-chart></div>
-      <div style="display:flex;align-items:center;gap:10px;margin-top:4px"><h2 style="margin:0;font-size:16px">Market pulse</h2><span class="note">How the overall market is behaving, from the database</span></div>
-      <div class="grid pulse" data-pulse>${'<div class="skeleton span-6" style="height:240px"></div>'.repeat(2)}</div>
+  const wrap = h(`<div class="home2">
+    <div data-tape><div class="skeleton" style="height:42px"></div></div>
+    <div class="top-row">
+      <div class="cards" data-cards>${'<div class="skeleton" style="height:112px"></div>'.repeat(6)}</div>
+      <div data-news></div>
     </div>
-    <aside class="home-side" data-news></aside>
+    <div class="macro" data-macro>${'<div class="skeleton" style="height:118px"></div>'.repeat(6)}</div>
+    <div data-chart></div>
+    <div style="display:flex;align-items:center;gap:10px;margin-top:4px"><h2 style="margin:0;font-size:16px">Market pulse</h2><span class="note">How the overall market is behaving, from the database</span></div>
+    <div class="grid pulse" data-pulse>${'<div class="skeleton span-6" style="height:240px"></div>'.repeat(2)}</div>
   </div>`);
   view.append(wrap);
 
   const chartPanel = indexChartPanel();
   wrap.querySelector("[data-chart]").append(chartPanel.el);
-  const feed = newsFeed();
+  const feed = newsFeed({ compact: true, limit: 25 });
   wrap.querySelector("[data-news]").append(feed.el);
 
   let selected = sessionStorage.getItem("dv.homeIndex") || settings.get("defaultIndex");
@@ -180,10 +191,13 @@ export async function render(view) {
   };
   wrap.addEventListener("click", (e) => {
     const t = e.target.closest("[data-sym]");
-    if (t && !t.closest("a")) select(t.dataset.sym, !t.classList.contains("icard"));
+    if (t && !t.closest("a")) select(t.dataset.sym, !t.classList.contains("icard") && !t.classList.contains("mtile"));
   });
   select(selected);
 
+  cached("/dashboard/stock-tape", 300_000)
+    .then((t) => (wrap.querySelector("[data-tape]").innerHTML = tape(t)))
+    .catch(() => (wrap.querySelector("[data-tape]").innerHTML = ""));
   const [quotes, ov] = await Promise.all([
     cached("/dashboard/indices", 120_000).catch((e) => ({ error: e })),
     cached("/dashboard/market-overview", 120_000).catch((e) => ({ error: e })),
@@ -191,8 +205,7 @@ export async function render(view) {
   if (quotes.error) {
     wrap.querySelector("[data-cards]").innerHTML = `<div class="err">Index data unavailable: ${esc(quotes.error.message)}</div>`;
   } else {
-    wrap.querySelector("[data-tape]").innerHTML = tape(quotes);
-    const major = quotes.filter((q) => q.major && q.available);
+    const major = quotes.filter((q) => q.major && q.available && q.group !== "volatility");
     wrap.querySelector("[data-cards]").innerHTML = major.map((q) => card(q, q.symbol === selected)).join("");
   }
   const pulse = wrap.querySelector("[data-pulse]");
@@ -200,9 +213,10 @@ export async function render(view) {
   if (ov.error) { pulse.innerHTML = `<div class="err span-12">Market overview unavailable: ${esc(ov.error.message)}</div>`; return handle; }
 
   let period = settings.get("heatPeriod");
+  wrap.querySelector("[data-macro]").innerHTML = vixTile(ov.volatility)
+    + (quotes.error ? "" : quotes.filter((q) => ["GOLD", "SILVER", "CRUDEOIL", "COPPER", "USDINR"].includes(q.symbol) && q.available).map(assetTile).join(""));
   pulse.innerHTML = regimePanel(ov.regime) + breadthPanel(ov.stock_breadth, ov.index_breadth)
-    + vixPanel(ov.volatility) + tonePanel(ov.news_sentiment) + crossPanel(ov.cross_asset)
-    + heatPanel(ov.sector_heatmap, period) + rotationPanel(ov.regime)
+    + tonePanel(ov.news_sentiment) + heatPanel(ov.sector_heatmap, period) + rotationPanel(ov.regime)
     + freshnessNote(ov);
   // animate gauge, bars and the headline number
   requestAnimationFrame(() => {
