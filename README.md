@@ -99,11 +99,19 @@ ollama serve & ollama pull qwen2.5:3b                 # optional: local LLM for 
 .venv/bin/uvicorn backend.api.main:app --host 127.0.0.1 --port 8000
 ```
 
-Then open **http://127.0.0.1:8000/ui/**. Pick a stock, optionally set an *as of* date, and the UI runs the
-agents in the background and shows: overview (heuristic estimates labelled as such, decomposition, price vs
-NIFTY 50), a cited explanation with a question box, the fundamental research report, the technical forecast
-with its out-of-sample record, multi-source news with event studies and relative behaviour, and the market regime.
-Deep links work: `/ui/#TCS@2025-03-03/fundamental`.
+Then open **http://127.0.0.1:8000/ui/**. The app opens with a short intro, then the home dashboard:
+an index ticker, cards for the major indices (click one to load its candlestick chart with 1D to 5Y
+performance), the market pulse (regime from the Market Sentiment agent, advance/decline and moving-average
+breadth, India VIX, news tone, cross-asset moves, sector heatmap and rotation) and a news column that re-reads
+the database on a fixed interval. The sidebar links to the agent dashboard, indices, news and the pages for
+each agent (placeholders until they are designed), with Settings at the bottom. Every number comes from
+Postgres through `/api/v1/dashboard/*`; nothing is live, and each block shows the date its data ends.
+While the server runs it fetches the Economic Times and Moneycontrol RSS feeds every 10 minutes
+(`DYNAMIVEST_NEWS_AUTOREFRESH=0` turns that off, `DYNAMIVEST_NEWS_REFRESH_MINUTES` changes the interval).
+
+The earlier single-company UI is at **/ui/classic/**: pick a stock and it runs the agents and shows the
+overview, cited explanation, fundamental report, technical forecast, news and market regime.
+Deep links work: `/ui/classic/#TCS@2025-03-03/fundamental`. The new app's search opens companies there.
 
 Environment options: `DYNAMIVEST_LLM_MODEL` (default `qwen2.5:3b`), `OLLAMA_HOST`, `DYNAMIVEST_API_KEY`
 (require `X-API-Key` on `/api/v1`), `DYNAMIVEST_CORS_ORIGINS`.

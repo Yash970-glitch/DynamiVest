@@ -1,77 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DynamiVest</title>
-  <link rel="stylesheet" href="app.css">
+  <meta name="description" content="DynamiVest market intelligence dashboard">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%235b8cff'/%3E%3Cpath d='M12 50c10-2 22-8 38-26' stroke='white' stroke-width='5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand"><span class="logo">◆</span> DynamiVest <span class="muted">research workbench</span></div>
-    <form id="search-form" class="search" autocomplete="off">
-      <div class="search-box">
-        <input id="symbol" type="text" placeholder="Search a Nifty 500 stock (e.g. TCS, Infosys)" aria-label="Stock symbol or name">
-        <ul id="suggestions" class="suggestions" hidden></ul>
-      </div>
-      <label class="asof">As of <input id="asof" type="date" aria-label="Point-in-time date (optional)"></label>
-      <label class="check"><input id="force" type="checkbox"> Recompute</label>
-      <button id="analyze" type="submit" class="primary">Analyze</button>
-    </form>
-  </header>
-
-  <main>
-    <section id="empty" class="empty">
-      <h1>Transparent multi-agent equity research</h1>
-      <p>Pick a stock to run the fundamental, technical, news and market agents, the Risk &amp; Reward synthesis and a cited explanation written by a local model. Set an <em>as of</em> date to see exactly what was knowable then.</p>
-      <div class="cards">
-        <div class="card"><h3>Point-in-time</h3><p>Statements count only after filing; prices, news and models only up to the chosen date.</p></div>
-        <div class="card"><h3>Validated, or labelled</h3><p>Every forecast shows its out-of-sample record. Heuristics are marked as heuristics.</p></div>
-        <div class="card"><h3>Cited</h3><p>Every sentence of the explanation links to the number and table it came from.</p></div>
-      </div>
-      <div id="model-card"></div>
-    </section>
-
-    <section id="progress" class="progress" hidden>
-      <div class="spinner" aria-hidden="true"></div>
-      <div>
-        <div id="progress-title" class="strong">Running analysis…</div>
-        <ol id="progress-steps" class="muted"></ol>
-      </div>
-    </section>
-
-    <section id="result" hidden>
-      <div class="company-head">
-        <div>
-          <h1 id="co-name"></h1>
-          <div id="co-meta" class="muted"></div>
-        </div>
-        <div id="co-badges" class="badges"></div>
-      </div>
-
-      <nav class="tabs" role="tablist">
-        <button role="tab" data-tab="overview" class="active">Overview</button>
-        <button role="tab" data-tab="explain">Explanation</button>
-        <button role="tab" data-tab="fundamental">Fundamentals</button>
-        <button role="tab" data-tab="technical">Technical</button>
-        <button role="tab" data-tab="news">News &amp; relative</button>
-        <button role="tab" data-tab="market">Market</button>
-      </nav>
-
-      <div id="tab-overview" class="tab active"></div>
-      <div id="tab-explain" class="tab"></div>
-      <div id="tab-fundamental" class="tab"></div>
-      <div id="tab-technical" class="tab"></div>
-      <div id="tab-news" class="tab"></div>
-      <div id="tab-market" class="tab"></div>
-    </section>
-
-    <div id="error" class="error" hidden></div>
-  </main>
-
-  <div id="tooltip" class="tooltip" hidden></div>
-  <footer class="footer muted">Runs locally. Outputs are research aids, not investment advice.</footer>
-  <script src="charts.js"></script>
-  <script src="app.js"></script>
+  <noscript>DynamiVest needs JavaScript.</noscript>
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>

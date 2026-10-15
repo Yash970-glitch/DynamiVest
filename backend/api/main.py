@@ -15,6 +15,7 @@ from backend.api.routes.analysis import router as analysis_router
 from backend.api.routes.portfolio import router as portfolio_router
 from backend.api.routes.runs import router as runs_router
 from backend.api.routes.insights import router as insights_router
+from backend.api.routes.dashboard import router as dashboard_router, start_feed_refresher
 
 app = FastAPI(
     title="DynamiVest AI Portfolio Management API",
@@ -62,6 +63,16 @@ app.include_router(analysis_router, prefix="/api/v1")
 app.include_router(portfolio_router, prefix="/api/v1")
 app.include_router(runs_router, prefix="/api/v1")
 app.include_router(insights_router, prefix="/api/v1")
+app.include_router(dashboard_router, prefix="/api/v1")
+
+
+@app.on_event("startup")
+def _start_news_refresher():
+    # Pull the Economic Times / Moneycontrol RSS feeds in the background so the
+    # home page news column fills while the server runs. Turn off with
+    # DYNAMIVEST_NEWS_AUTOREFRESH=0 or from the app's Settings page.
+    enabled = os.getenv("DYNAMIVEST_NEWS_AUTOREFRESH", "1") not in ("0", "false", "no")
+    start_feed_refresher(enabled, int(os.getenv("DYNAMIVEST_NEWS_REFRESH_MINUTES", "10")))
 
 
 @app.get("/", tags=["Root"])
