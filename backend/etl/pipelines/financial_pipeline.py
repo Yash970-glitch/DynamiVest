@@ -21,12 +21,28 @@ from backend.etl.loaders.balance_sheet_loader import BalanceSheetLoader
 from backend.etl.loaders.cash_flow_loader import CashFlowLoader
 
 
+STATEMENT_TYPES = {
+    "standalone": "s",
+    "consolidated": "c",
+}
+
+
 class FinancialPipeline:
 
     def __init__(self, financial_api):
         self.financial_api = financial_api
 
-    def run(self, symbol: str, period: str = "annual", min_year: int = 2021, max_year: int = 2026):
+    def run(
+        self,
+        symbol: str,
+        period: str = "annual",
+        min_year: int = 2021,
+        max_year: int = 2026,
+        basis: str = "standalone",
+    ):
+
+        # FinEdge statement_type: "s" = standalone, "c" = consolidated
+        statement_type = STATEMENT_TYPES[basis]
 
         connection = get_connection()
 
@@ -47,7 +63,7 @@ class FinancialPipeline:
 
             raw_income = income_extractor.extract(
                 symbol=symbol,
-                statement_type="s",
+                statement_type=statement_type,
                 statement_code="pl",
                 period=period,
             )
@@ -64,6 +80,7 @@ class FinancialPipeline:
                     statement,
                     period_type=period,
                 )
+                transformed["statement_basis"] = basis
 
                 income_loader.save(
                     symbol,
@@ -80,7 +97,7 @@ class FinancialPipeline:
 
             raw_balance = balance_extractor.extract(
                 symbol=symbol,
-                statement_type="s",
+                statement_type=statement_type,
                 statement_code="bs",
                 period=period,
             )
@@ -97,6 +114,7 @@ class FinancialPipeline:
                     statement,
                     period_type=period,
                 )
+                transformed["statement_basis"] = basis
 
                 balance_loader.save(
                     symbol,
@@ -113,7 +131,7 @@ class FinancialPipeline:
 
             raw_cashflow = cashflow_extractor.extract(
                 symbol=symbol,
-                statement_type="s",
+                statement_type=statement_type,
                 statement_code="cf",
                 period=period,
             )
@@ -130,6 +148,7 @@ class FinancialPipeline:
                     statement,
                     period_type=period,
                 )
+                transformed["statement_basis"] = basis
 
                 cashflow_loader.save(
                     symbol,

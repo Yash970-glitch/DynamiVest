@@ -25,7 +25,7 @@ class FundamentalFeatureLoader(BaseLoader):
         query = """
             SELECT DISTINCT c.company_id, c.symbol, c.company_name
             FROM companies c
-            JOIN income_statement i ON c.company_id = i.company_id
+            JOIN income_statement_preferred i ON c.company_id = i.company_id
             ORDER BY c.company_id ASC;
         """
         self.cursor.execute(query)
@@ -67,7 +67,7 @@ class FundamentalFeatureLoader(BaseLoader):
                 employee_benefit_expense, depreciation_and_amortisation, finance_costs, other_expenses,
                 profit_before_tax, current_tax, deferred_tax, tax_expense, exceptional_items_before_tax,
                 extraordinary_items, diluted_outstanding_shares, eps
-            FROM income_statement
+            FROM income_statement_preferred
             WHERE company_id = %s
             ORDER BY period_end ASC;
             """,
@@ -91,7 +91,7 @@ class FundamentalFeatureLoader(BaseLoader):
                 trade_payables_current, trade_payables_noncurrent, current_financial_liabilities, noncurrent_financial_liabilities,
                 borrowings_current, borrowings_noncurrent, current_tax_liabilities, provisions_current, provisions_noncurrent,
                 other_current_liabilities, other_noncurrent_liabilities, total_equity, equity_capital, reserves
-            FROM balance_sheet
+            FROM balance_sheet_preferred
             WHERE company_id = %s
             ORDER BY period_end ASC;
             """,
@@ -114,7 +114,7 @@ class FundamentalFeatureLoader(BaseLoader):
                 interest_received_investing, obtaining_control_of_subsidiaries, losing_control_of_subsidiaries,
                 other_investing_cash_flows, cash_flows_from_financing_activities, dividends_paid_financing,
                 repayments_of_borrowings, proceeds_from_borrowings, foreign_exchange_effects, net_cash_flow
-            FROM cash_flow_statement
+            FROM cash_flow_statement_preferred
             WHERE company_id = %s
             ORDER BY period_end ASC;
             """,

@@ -25,3 +25,8 @@ data/
 
 # Trained model artefacts (rebuild with scripts/train_technical_model.py)
 models/
+
+# Local IDE runners, test cache and DB backups
+.vscode/
+.pytest_cache/
+backups/

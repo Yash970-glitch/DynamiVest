@@ -36,7 +36,7 @@ def write_markdown(rep: dict, path: Path):
     lines = [
         "# Technical forecaster: walk-forward validation",
         "",
-        f"Generated {date.today()}. Universe: {rep['universe_size']} Nifty 500 stocks with at least 200 clean daily candles.",
+        f"Generated {date.today()}. Universe: {rep['universe_size']} NSE equity (EQ series) stocks with at least 200 clean daily candles.",
         "Target: 21-trading-day forward log return. Test dates every 21 trading days (no overlapping labels);",
         "each model is trained only on labels that had realised before its test date.",
         "",

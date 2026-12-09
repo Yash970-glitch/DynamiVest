@@ -59,8 +59,9 @@ export const hub = {
       { id: "indices", label: "Indices", icon: "index", blurb: "Every stored index with charts and period returns.", href: "#/indices" },
       { id: "news", label: "News", icon: "news", blurb: "Headlines and exchange filings as they reach the database.", href: "#/news" },
     ];
+    const readyMods = new Set(["fundamental", "technical", "news-sentiment", "market-sentiment", "risk-reward", "portfolio", "screener"]);
     wrap.querySelector("[data-cards]").innerHTML =
-      MODULES.map((m) => hcard(m, data, `#/m/${m.id}`, ["fundamental", "technical"].includes(m.id))).join("") +
+      MODULES.map((m) => hcard(m, data, `#/m/${m.id}`, readyMods.has(m.id))).join("") +
       extra.map((m) => `<a class="hcard" href="${m.href}"><div class="ic">${icon(m.icon)}</div><h3>${m.label}</h3><p>${m.blurb}</p><div class="facts"><div><b>Open</b>ready now</div></div></a>`).join("");
   },
 };

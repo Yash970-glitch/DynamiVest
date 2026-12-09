@@ -29,7 +29,7 @@ def load_quarterly_income(connection, company_ids: List[int], as_of: date) -> pd
             SELECT company_id, period_end, result_date, period_type, fiscal_year, fiscal_quarter, period_label,
                    revenue_from_operations, total_income, other_income, total_expenses, depreciation_and_amortisation,
                    finance_costs, profit_before_tax, tax_expense, eps, diluted_outstanding_shares
-            FROM income_statement
+            FROM income_statement_preferred
             WHERE company_id = ANY(%s) AND period_type = 'quarterly' AND {financials_available_sql('period_end')}
             ORDER BY company_id, period_end
         """, (company_ids, as_of))
@@ -142,7 +142,7 @@ def peer_valuations(connection, company_ids: List[int], as_of: date) -> pd.DataF
                    borrowings_current::float,
                    borrowings_noncurrent::float, cash_and_cash_equivalents::float, other_bank_balances::float,
                    current_investments::float
-            FROM balance_sheet
+            FROM balance_sheet_preferred
             WHERE company_id = ANY(%s) AND {financials_available_sql('period_end')}
             ORDER BY company_id, period_end DESC
         """, (company_ids, as_of))

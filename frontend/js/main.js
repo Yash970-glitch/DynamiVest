@@ -6,6 +6,11 @@ import * as settingsPage from "./pages/settings.js";
 import { hub, placeholder, newsPage, MODULES } from "./pages/modules.js";
 import * as fundamental from "./pages/fundamental.js";
 import * as technical from "./pages/technical.js";
+import * as newsSentiment from "./pages/newsSentiment.js";
+import * as marketSentiment from "./pages/marketSentiment.js";
+import * as riskReward from "./pages/riskReward.js";
+import * as portfolio from "./pages/portfolio.js";
+import * as screener from "./pages/screener.js";
 
 applyTheme();
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyTheme);
@@ -93,11 +98,11 @@ const NAV = [
   { href: "#/hub", icon: "grid", label: "Agent dashboard", match: "hub" },
   { href: "#/indices", icon: "index", label: "Indices", match: "indices" },
   { href: "#/news", icon: "news", label: "News", match: "news" },
-  { href: "#/m/screener", icon: "screener", label: "Screener", match: "m/screener", soon: true },
+  { href: "#/m/screener", icon: "screener", label: "Screener", match: "m/screener" },
   { section: "Specialist agents" },
-  ...MODULES.filter((m) => m.specialist).map((m) => ({ href: `#/m/${m.id}`, icon: m.icon, label: m.label, match: `m/${m.id}`, soon: !["fundamental", "technical"].includes(m.id) })),
+  ...MODULES.filter((m) => m.specialist).map((m) => ({ href: `#/m/${m.id}`, icon: m.icon, label: m.label, match: `m/${m.id}`, soon: false })),
   { section: "Decision agents" },
-  ...MODULES.filter((m) => !m.specialist && m.id !== "screener").map((m) => ({ href: `#/m/${m.id}`, icon: m.icon, label: m.label, match: `m/${m.id}`, soon: true })),
+  ...MODULES.filter((m) => !m.specialist && m.id !== "screener").map((m) => ({ href: `#/m/${m.id}`, icon: m.icon, label: m.label, match: `m/${m.id}`, soon: false })),
 ];
 
 function shell() {
@@ -209,8 +214,16 @@ async function route() {
   let page = ROUTES[key] || home;
   let params = parts.slice(1);
   // Agent pages that have been designed replace their placeholder.
-  if (key === "m" && params[0] === "fundamental") { page = fundamental; params = params.slice(1); }
-  if (key === "m" && params[0] === "technical") { page = technical; params = params.slice(1); }
+  const MOD_PAGES = {
+    fundamental,
+    technical,
+    "news-sentiment": newsSentiment,
+    "market-sentiment": marketSentiment,
+    "risk-reward": riskReward,
+    portfolio,
+    screener,
+  };
+  if (key === "m" && MOD_PAGES[params[0]]) { page = MOD_PAGES[params[0]]; params = params.slice(1); }
   if (current && current.destroy) current.destroy();
   current = null;
   const view = document.getElementById("view");

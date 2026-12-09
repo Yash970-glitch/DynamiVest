@@ -18,6 +18,10 @@ from backend.api.routes.insights import router as insights_router
 from backend.api.routes.dashboard import router as dashboard_router, start_feed_refresher
 from backend.api.routes.fundamentals import router as fundamentals_router
 from backend.api.routes.technicals import router as technicals_router
+from backend.api.routes.news_hub import router as news_hub_router
+from backend.api.routes.market_hub import router as market_hub_router
+from backend.api.routes.risk_reward_hub import router as risk_reward_hub_router
+from backend.api.routes.screener import router as screener_router
 
 app = FastAPI(
     title="DynamiVest AI Portfolio Management API",
@@ -76,6 +80,10 @@ app.include_router(insights_router, prefix="/api/v1")
 app.include_router(dashboard_router, prefix="/api/v1")
 app.include_router(fundamentals_router, prefix="/api/v1")
 app.include_router(technicals_router, prefix="/api/v1")
+app.include_router(news_hub_router, prefix="/api/v1")
+app.include_router(market_hub_router, prefix="/api/v1")
+app.include_router(risk_reward_hub_router, prefix="/api/v1")
+app.include_router(screener_router, prefix="/api/v1")
 
 
 @app.on_event("startup")
@@ -92,8 +100,10 @@ def _warm_technical_scan():
     # The scanner's setup history covers every stored feature row; build it once in the background.
     import threading
     from backend.api.routes.technicals import _frame
+    from backend.api.routes.screener import _universe
 
     threading.Thread(target=lambda: _frame(), name="technical-scan-warmup", daemon=True).start()
+    threading.Thread(target=lambda: _universe(), name="screener-universe-warmup", daemon=True).start()
 
 
 @app.get("/", tags=["Root"])

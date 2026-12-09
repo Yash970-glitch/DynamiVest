@@ -64,7 +64,7 @@ def run_verification():
     # TEST 3: PORTFOLIO CONSTRUCTION WORKFLOW
     # -------------------------------------------------------------------------
     user_capital = 1_000_000.0  # INR 10 Lakhs
-    candidates = ["TCS", "RELIANCE", "ITC"]
+    candidates = sys.argv[1:] or ["TCS", "RELIANCE", "ITC"]
     print(f"\n--- 3. Portfolio Construction (Capital: INR {user_capital:,.2f}) ---")
     res_const = orchestrator.construct_portfolio(
         candidate_symbols=candidates,

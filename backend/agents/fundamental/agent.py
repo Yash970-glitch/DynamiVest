@@ -100,7 +100,7 @@ class FundamentalAnalysisAgent:
             cursor.execute(
                 """
                 SELECT *
-                FROM income_statement
+                FROM income_statement_preferred
                 WHERE company_id = %s AND period_type = 'annual' AND {avail}
                 ORDER BY period_end ASC;
                 """.format(avail=avail),
@@ -114,7 +114,7 @@ class FundamentalAnalysisAgent:
             cursor.execute(
                 """
                 SELECT *
-                FROM balance_sheet
+                FROM balance_sheet_preferred
                 WHERE company_id = %s AND period_type = 'annual' AND {avail}
                 ORDER BY period_end ASC;
                 """.format(avail=avail),
@@ -128,7 +128,7 @@ class FundamentalAnalysisAgent:
             cursor.execute(
                 """
                 SELECT *
-                FROM cash_flow_statement
+                FROM cash_flow_statement_preferred
                 WHERE company_id = %s AND period_type = 'annual' AND {avail}
                 ORDER BY period_end ASC;
                 """.format(avail=avail),

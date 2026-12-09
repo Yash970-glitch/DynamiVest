@@ -241,7 +241,7 @@ class DataAvailabilityService:
         cursor.execute(
             """
             SELECT COUNT(*), MIN(fiscal_year), MAX(fiscal_year), MAX(end_date)
-            FROM income_statement
+            FROM income_statement_preferred
             WHERE company_id = %s;
             """,
             (company_id,),

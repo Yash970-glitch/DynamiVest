@@ -23,6 +23,7 @@ class IncomeStatementLoader(BaseLoader):
                 result_date,
 
                 period_type,
+                statement_basis,
                 fiscal_year,
                 fiscal_quarter,
                 period_label,
@@ -58,7 +59,7 @@ class IncomeStatementLoader(BaseLoader):
             VALUES
             (
                 %s, %s, %s, %s,
-                %s, %s, %s, %s,
+                %s, %s, %s, %s, %s,
                 %s, %s, %s, %s, %s,
                 %s, %s, %s, %s, %s, %s, %s,
                 %s, %s, %s, %s,
@@ -66,7 +67,7 @@ class IncomeStatementLoader(BaseLoader):
                 %s, %s,
                 %s, %s
             )
-            ON CONFLICT (company_id, period_type, period_end)
+            ON CONFLICT (company_id, statement_basis, period_type, period_end)
             DO UPDATE SET
                 period_start = EXCLUDED.period_start,
                 result_date = EXCLUDED.result_date,
@@ -132,6 +133,7 @@ class IncomeStatementLoader(BaseLoader):
                 statement["result_date"],
 
                 statement.get("period_type", "annual"),
+                statement.get("statement_basis", "standalone"),
                 statement.get("fiscal_year"),
                 statement.get("fiscal_quarter"),
                 statement.get("period_label"),

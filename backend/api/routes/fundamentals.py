@@ -275,7 +275,7 @@ def _snapshot(cur, company_ids: List[int]) -> Dict[int, Dict[str, Any]]:
                eps, diluted_outstanding_shares, finance_costs, depreciation_and_amortisation
         FROM (
             SELECT *, ROW_NUMBER() OVER (PARTITION BY company_id ORDER BY period_end DESC) AS rn
-            FROM income_statement WHERE company_id = ANY(%s) AND period_type = 'quarterly'
+            FROM income_statement_preferred WHERE company_id = ANY(%s) AND period_type = 'quarterly'
         ) t WHERE rn <= 8 ORDER BY company_id, period_end
         """,
         (company_ids,),
@@ -298,8 +298,8 @@ def _snapshot(cur, company_ids: List[int]) -> Dict[int, Dict[str, Any]]:
     cur.execute(
         """
         SELECT DISTINCT ON (company_id) company_id, total_equity, diluted_outstanding_shares
-        FROM balance_sheet b JOIN LATERAL (
-            SELECT diluted_outstanding_shares FROM income_statement i
+        FROM balance_sheet_preferred b JOIN LATERAL (
+            SELECT diluted_outstanding_shares FROM income_statement_preferred i
             WHERE i.company_id = b.company_id AND i.period_type = 'annual' ORDER BY period_end DESC LIMIT 1) s ON TRUE
         WHERE company_id = ANY(%s) AND period_type = 'annual'
         ORDER BY company_id, period_end DESC
