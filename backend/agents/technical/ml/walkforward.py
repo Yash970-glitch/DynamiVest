@@ -6,21 +6,11 @@ Protocol
 - At each test date t a model is trained only on samples whose label had fully
   realised before t (label_end_date < t), a purge of one horizon.
 - Training rows are thinned to every 5th trading day to limit near-duplicates.
-- Test dates are split in time: the first half (validation) picks the feature
-  set, ridge penalty and band width; the second half (holdout) is scored once
-  with that choice. Holdout numbers are the honest out-of-sample result.
-- The GBM baseline and a zero-return forecast are scored on the same rows.
-
-Metrics
-- hit_rate: share where the sign of the median forecast matched the realised
-  21-day return (a zero forecast counts as a miss).
-- ic_mean / ic_t: mean and t-stat of the per-date Spearman correlation between
-  the forecast and realised returns (ranking skill across stocks).
-- top_minus_bottom_pct: realised return of the top forecast decile minus the
-  bottom decile, per date, averaged.
-- mae_pct: mean absolute error of the median, in percent log return.
-- coverage_80: share of outcomes inside the 10th to 90th band (target 0.80).
-- pinball: mean quantile loss over q10/q50/q90, x100 (lower is better).
+- Test dates are split in time: the first half (validation) picks the model
+  family, feature set, penalty, drift halflife and band width; the second half
+  (holdout) is scored once with that choice. Holdout numbers are the honest
+  out-of-sample result.
+- The GBM baseline and a zero-return forecast are scored on the exact same rows.
 """
 
 from dataclasses import dataclass, field
@@ -32,11 +22,11 @@ import pandas as pd
 
 from backend.agents.technical.ml.dataset import FEATURE_SETS, HORIZON, usable_rows
 from backend.agents.technical.ml.model import (
-    Z90, CrossSectionalBoostedModel, CrossSectionalDriftModel, GBMBaseline,
+    Z90, CrossSectionalBoostedModel, CrossSectionalDriftModel, CrossSectionalEnsembleModel, GBMBaseline,
 )
 
 ALPHAS = (10.0, 1_000.0, 100_000.0)
-BOOSTED_L2 = (1.0, 10.0)
+BOOSTED_L2 = (10.0, 20.0)
 
 
 def _has_sklearn() -> bool:
@@ -47,9 +37,20 @@ def _has_sklearn() -> bool:
         return False
 
 
-def make_model(kind: str, features: List[str], alpha: float, coverage: float = 1.0):
-    cls = CrossSectionalBoostedModel if kind == "boosted" else CrossSectionalDriftModel
-    return cls(features=features, alpha=alpha, coverage_factor=coverage)
+def make_model(kind: str, features: List[str], alpha: float, coverage: float = 1.0,
+               drift_halflife: Optional[float] = None):
+    if kind == "ensemble":
+        return CrossSectionalEnsembleModel(
+            features=features, alpha=alpha, coverage_factor=coverage,
+            drift_halflife=drift_halflife if drift_halflife is not None else 10.0,
+        )
+    if kind == "boosted":
+        return CrossSectionalBoostedModel(
+            features=features, alpha=alpha, coverage_factor=coverage, drift_halflife=drift_halflife,
+        )
+    return CrossSectionalDriftModel(
+        features=features, alpha=alpha, coverage_factor=coverage, drift_halflife=drift_halflife,
+    )
 
 
 def _spearman(a: np.ndarray, b: np.ndarray) -> float:
@@ -125,14 +126,15 @@ class WalkForward:
     def test_set(self, t: pd.Timestamp) -> pd.DataFrame:
         return self.labelled[self.labelled["date"] == t]
 
+    def _eligible_dates(self, dates: List[pd.Timestamp]) -> List[pd.Timestamp]:
+        return [t for t in dates if len(self.train_set(t)) >= 5000 and len(self.test_set(t)) >= 50]
+
     def predict(self, dates: List[pd.Timestamp], features: List[str], alpha: float, coverage: float = 1.0,
-                kind: str = "ridge") -> Tuple[pd.DataFrame, pd.Series, pd.Series, List[Dict]]:
+                kind: str = "ridge", drift_halflife: Optional[float] = None) -> Tuple[pd.DataFrame, pd.Series, pd.Series, List[Dict]]:
         preds, ys, ds, models = [], [], [], []
-        for t in dates:
+        for t in self._eligible_dates(dates):
             train, test = self.train_set(t), self.test_set(t)
-            if len(train) < 5000 or len(test) < 50:
-                continue
-            m = make_model(kind, features, alpha, coverage).fit(train)
+            m = make_model(kind, features, alpha, coverage, drift_halflife=drift_halflife).fit(train)
             preds.append(m.predict_quantiles(test))
             ys.append(test["label"])
             ds.append(test["date"])
@@ -140,7 +142,8 @@ class WalkForward:
         return pd.concat(preds), pd.concat(ys), pd.concat(ds), models
 
     def baselines(self, dates: List[pd.Timestamp]) -> Dict[str, Dict]:
-        rows = pd.concat([self.test_set(t) for t in dates if len(self.train_set(t)) >= 5000])
+        elig = self._eligible_dates(dates)
+        rows = pd.concat([self.test_set(t) for t in elig])
         sd = rows["vol21"].to_numpy() * np.sqrt(HORIZON)
         zero = pd.DataFrame({"q10": -Z90 * sd, "q50": 0.0, "q90": Z90 * sd}, index=rows.index)
         return {
@@ -151,38 +154,47 @@ class WalkForward:
     def run(self) -> WalkForwardReport:
         half = len(self.test_dates) // 2
         val_dates, hold_dates = self.test_dates[:half], self.test_dates[half:]
+        elig_val = self._eligible_dates(val_dates)
+        elig_hold = self._eligible_dates(hold_dates)
         rep = WalkForwardReport(universe_size=int(self.labelled["company_id"].nunique()))
-        rep.validation_period = {"first": str(val_dates[0].date()), "last": str(val_dates[-1].date())}
-        rep.holdout_period = {"first": str(hold_dates[0].date()), "last": str(hold_dates[-1].date())}
+        rep.validation_period = {"first": str(elig_val[0].date()), "last": str(elig_val[-1].date())}
+        rep.holdout_period = {"first": str(elig_hold[0].date()), "last": str(elig_hold[-1].date())}
 
-        grid = [("ridge", name, feats, alpha) for (name, feats), alpha in product(FEATURE_SETS.items(), ALPHAS)]
+        grid = [("ridge", name, feats, alpha, None) for (name, feats), alpha in product(FEATURE_SETS.items(), ALPHAS)]
         if _has_sklearn():
-            grid += [("boosted", "all_technical", FEATURE_SETS["all_technical"], l2) for l2 in BOOSTED_L2]
+            for fname in ("all_technical", "rich_technical", "tech_and_fundamental"):
+                for l2 in BOOSTED_L2:
+                    grid.append(("boosted", fname, FEATURE_SETS[fname], l2, 10.0))
+            for fname in ("rich_technical", "tech_and_fundamental"):
+                for l2 in BOOSTED_L2:
+                    for hl in (10.0, 15.0):
+                        grid.append(("ensemble", fname, FEATURE_SETS[fname], l2, hl))
 
         best = None
-        for kind, name, feats, alpha in grid:
-            p, y, d, _ = self.predict(val_dates, feats, alpha, kind=kind)
+        for kind, name, feats, alpha, hl in grid:
+            p, y, d, _ = self.predict(elig_val, feats, alpha, kind=kind, drift_halflife=hl)
             sc = score(p, y, d)
-            rep.candidates.append({"model": kind, "feature_set": name, "alpha": alpha, "validation": sc})
-            if best is None or sc["pinball"] < best[3]["pinball"]:
-                best = (kind, name, alpha, sc, p, y)
+            rep.candidates.append({"model": kind, "feature_set": name, "alpha": alpha, "drift_halflife": hl, "validation": sc})
+            if best is None or sc["pinball"] < best[4]["pinball"]:
+                best = (kind, name, alpha, hl, sc, p, y)
 
-        kind, name, alpha, _, p, y = best
+        kind, name, alpha, hl, _, p, y = best
         # Band width that holds 80% of validation outcomes
         sd = (p["q90"] - p["q50"]).to_numpy() / Z90
         coverage = float(np.quantile(np.abs(y.to_numpy() - p["q50"].to_numpy()) / (Z90 * sd), 0.80))
         rep.selected = {
             "model": kind, "feature_set": name, "features": FEATURE_SETS[name], "alpha": alpha,
+            "drift_halflife": hl,
             "coverage_factor": round(coverage, 4),
             "selection_rule": "lowest validation pinball loss; band scaled to 80% validation coverage",
         }
 
-        p_h, y_h, d_h, models_h = self.predict(hold_dates, FEATURE_SETS[name], alpha, coverage, kind=kind)
-        rep.holdout = {"model": score(p_h, y_h, d_h), **self.baselines(hold_dates)}
+        p_h, y_h, d_h, models_h = self.predict(elig_hold, FEATURE_SETS[name], alpha, coverage, kind=kind, drift_halflife=hl)
+        rep.holdout = {"model": score(p_h, y_h, d_h), **self.baselines(elig_hold)}
 
-        p_v, y_v, d_v, models_v = self.predict(val_dates, FEATURE_SETS[name], alpha, coverage, kind=kind)
+        p_v, y_v, d_v, models_v = self.predict(elig_val, FEATURE_SETS[name], alpha, coverage, kind=kind, drift_halflife=hl)
         p_all, y_all, d_all = pd.concat([p_v, p_h]), pd.concat([y_v, y_h]), pd.concat([d_v, d_h])
-        rep.full_period = {"model": score(p_all, y_all, d_all), **self.baselines(self.test_dates)}
+        rep.full_period = {"model": score(p_all, y_all, d_all), **self.baselines(elig_val + elig_hold)}
         rep.fold_models = models_v + models_h
         return rep
 
@@ -190,5 +202,6 @@ class WalkForward:
         """Model on every realised label before `cutoff` (default: after the last label)."""
         cutoff = cutoff or (self.labelled["label_end_ts"].max() + pd.Timedelta(days=1))
         return make_model(
-            selected.get("model", "ridge"), selected["features"], selected["alpha"], selected["coverage_factor"]
+            selected.get("model", "ridge"), selected["features"], selected["alpha"],
+            selected["coverage_factor"], drift_halflife=selected.get("drift_halflife"),
         ).fit(self.train_set(cutoff))

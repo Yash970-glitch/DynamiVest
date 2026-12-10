@@ -22,13 +22,13 @@ import numpy as np
 import pandas as pd
 
 from backend.agents.technical.ml.dataset import HORIZON, build_universe_panel
-from backend.agents.technical.ml.model import Z90, CrossSectionalDriftModel, GBMBaseline
+from backend.agents.technical.ml.model import Z90, CrossSectionalDriftModel, CrossSectionalEnsembleModel, GBMBaseline
 from backend.agents.technical.schema import ForecastPathPoint, PriceForecast
 
 logger = logging.getLogger(__name__)
 
 MODEL_DIR = Path(__file__).resolve().parents[4] / "models" / "technical"
-MODEL_VERSION = "xs-drift-v1"
+MODEL_VERSION = "xs-drift-v2"
 
 
 @lru_cache(maxsize=1)
@@ -147,7 +147,7 @@ def trained_forecast(company_id: int, as_of: Optional[date], horizon_days: int =
         sample_paths_count=0,
         methodology=(
             f"Median = universe 21-day drift ({model.drift_ * 100:+.2f}%) + "
-            f"{'gradient-boosted' if 'Boosted' in type(model).__name__ else 'ridge'}-predicted relative return "
+            f"{'ridge+boosted ensemble' if isinstance(model, CrossSectionalEnsembleModel) else 'gradient-boosted' if 'Boosted' in type(model).__name__ else 'ridge'}-predicted relative return "
             f"from per-date z-scored features {', '.join(f.replace('z_', '') for f in model.features)}; "
             f"band = stock residual spread x own volatility combined with market dispersion, scaled to 80% "
             f"coverage on validation data. Trained on labels realised before {cutoff}; "
