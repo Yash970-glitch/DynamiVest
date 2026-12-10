@@ -1,118 +1,57 @@
 # DynamiVest Development Roadmap
 
-This document outlines the development phases of DynamiVest, detailing completed milestones and upcoming product deliverables.
+This document tracks what has been built in DynamiVest and what optional future extensions remain.
 
 ---
 
-## Project Vision
+## Project Summary
 
-DynamiVest is an institutional-grade, AI-driven portfolio management system designed specifically for the Indian equity markets. It combines fundamental forensic accounting, quantitative technical analysis, news catalyst modeling, macroeconomic regime identification, and fiduciary portfolio optimization into an integrated, transparent decision platform.
+DynamiVest is a complete, locally hosted Indian equities (NSE/BSE) research and portfolio management platform. It combines PostgreSQL data pipelines, six specialized analysis and portfolio agents, a walk-forward validated forecasting model, a REST API, and a full interactive web workspace.
 
 ---
 
 ## Phase Overview
 
-* **Phase 1: Foundation & Data Infrastructure** (Completed)
-* **Phase 2: Multi-Factor Feature Stores** (Completed)
-* **Phase 3: Autonomous Specialist Research Agents** (Completed)
-* **Phase 4: Risk & Reward Synthesis Layer** (Completed)
-* **Phase 5: Portfolio Construction & Risk-Driven Rebalancing** (Completed)
-* **Phase 6: System-Wide Orchestrator & REST API** (Completed)
-* **Phase 7: Web Dashboard & Frontend Interface** (Next Phase)
-* **Phase 8: Live Broker Execution & Continuous Monitoring** (Future Phase)
+- **Phase 1: Database & Data Ingestion** — Completed
+- **Phase 2: Feature Stores (Technical, Fundamental, Market)** — Completed
+- **Phase 3: Specialist Research Agents & Shared Evidence Store** — Completed
+- **Phase 4: Risk & Reward Synthesis Layer** — Completed
+- **Phase 5: Portfolio Construction, Evaluation & Rebalancing** — Completed
+- **Phase 6: Central Orchestrator, REST API & Cited Explainer** — Completed
+- **Phase 7: Interactive Web App, All Agent UIs, Stock Screener & ML Upgrade** — Completed
+- **Phase 8: Live Broker Execution & Alerts** — Optional Future Work
 
 ---
 
-## Detailed Milestones
+## Completed Milestones
 
-### Phase 1: Foundation & Data Infrastructure
-*Status: Completed*
+### Phases 1–2: Data & Feature Infrastructure
+- PostgreSQL schema with 17 SQL migration scripts (`001` through `017`), including clean prices (`price_history_clean`), preferred financial statement views, news store tables, RBI G-Sec rates, and audit tables.
+- ETL pipelines for NSE/BSE universe companies, OHLCV prices, financial statements, RBI 91D/10Y yields, and multi-source news (Economic Times, Moneycontrol, Google News, NSE filings, GDELT).
+- Point-in-time feature stores (`technical_features`, `fundamental_features`, `market_breadth_features`, `market_index_features`).
 
-* Set up PostgreSQL database with relational schemas for companies, sectors, and data providers.
-* Integrated Yahoo Finance API for historical daily and 4-hour OHLCV candles.
-* Integrated FinEdge provider client for company reference data and index constituents.
-* Built Reserve Bank of India (RBI) scraper for sovereign Treasury Bill and G-Sec yields.
-* Created automated database migration runner (`runner.py`) with sequential migration scripts.
-* Implemented ETL pipelines with automated deduplication and data validation.
+### Phases 3–5: Specialist Agents, Risk & Reward, and Portfolio Engine
+- **Fundamental Agent:** 5-pillar scorecard, forensic checks, cash-flow bridge, Screener-style financial growth, and peer comparison.
+- **Technical Agent:** Indicators, support/resistance zones, historical pattern analogs, and walk-forward ML forecast (`xs-drift-v2`).
+- **News & Sentiment Agent:** Deduplicated multi-source sentiment, catalyst extraction, lexicon scoring with rationale, and market-model event studies (`news_event_returns`).
+- **Market Sentiment Agent:** Regime health scoring, transition probabilities, RRG sector rotation, 20D forward sector bias, cross-asset spillovers, and historical market analogues.
+- **Risk & Reward Agent:** 9-factor risk breakdown, CAPM hurdle rates, multi-horizon expected returns, VaR/CVaR, scenarios, and 4-agent conflict detection.
+- **Portfolio Agent:** SLSQP constrained optimizer (`MAX_SHARPE`, `MIN_VOLATILITY`, `RISK_PARITY`, `EQUAL_WEIGHT`), historical evaluation with PCR risk attribution, and fiduciary risk-driven rebalancing with `₹0.00` cash/trade reconciliation.
 
----
+### Phase 6: Orchestrator, FastAPI Backend & Grounded Explainer
+- Parallel agent orchestration (`OrchestrationService`) with `orchestration_runs` lineage tracking.
+- FastAPI REST server (`/api/v1/*`) with Swagger docs at `/docs`.
+- Grounded local LLM explainer (`ExplainerAgent`) that removes any sentence whose numbers cannot be verified in cited outputs.
 
-### Phase 2: Multi-Factor Feature Stores
-*Status: Completed*
-
-* Built Technical Feature Store (`technical_features`): 14-period RSI, MACD, Moving Averages (20, 50, 200), Bollinger Bands, ATR, ADX.
-* Built Fundamental Feature Store (`fundamental_features`): PE, PB, EV/EBITDA, ROE, ROCE, Debt-to-Equity, Free Cash Flow Yield, Piotroski F-Score.
-* Built Market Feature Store (`market_features`): India VIX levels, Advance-Decline market breadth, benchmark trends.
-* Enforced point-in-time calculation to eliminate look-ahead bias during historical evaluations.
-
----
-
-### Phase 3: Autonomous Specialist Research Agents
-*Status: Completed*
-
-* **Fundamental Agent**: 5-pillar scorecard, forensic accounting anomaly checks, and cash flow bridge reconciliation.
-* **Technical Agent**: Trend state identification, support and resistance mapping, and a GBM baseline price forecast.
-* **News Intelligence Agent**: Entity resolution, catalyst categorization, and half-life decay modeling.
-* **Market Intelligence Agent**: Macro regime detection (Bullish, Bearish, Sideways, Turbulent) and sector rotation quadrants.
-* **Shared Evidence Store**: Persistent blackboard database (`agent_evidence_store`) with point-in-time query protection and request deduplication (`agent_data_requests`).
+### Phase 7: Full Web Application (`/ui/`) & Forecasting Upgrade
+- **Home & Market Overview:** Live ticker tape, index cards, India VIX & commodities strip, TradingView Lightweight Charts, market breadth, sector heatmap, and sector rotation.
+- **All 6 Agent Workspaces:** Fundamental Analyst, Technical Analyst, News & Sentiment Decision Dossier, Market Sentiment & RRG, Risk & Reward Matrix, and Construction & Rebalancing Console.
+- **Screener.in-Style Stock Screener (`#/m/screener`):** 38 metrics, preset screens, inline editable filter numbers and operators, custom condition builder, formula editor with autocomplete, saved screens, cohort medians, and CSV export.
+- **Walk-Forward Model Upgrade (`xs-drift-v2`):** Combined 26 technical/OHLCV/sector-relative features with 12 point-in-time annual fundamental ratios in a Ridge + Boosted ensemble, improving holdout IC (`0.081`), decile spread (`3.68%`), interval coverage (`80.1%`), and long-short win rate (`78.9%`).
 
 ---
 
-### Phase 4: Risk & Reward Synthesis Layer
-*Status: Completed*
-
-* Implemented Risk Engine: Annualized volatility, systematic beta ($\beta$), downside semi-variance, 1-day 95% Value at Risk (VaR), and Conditional VaR (CVaR).
-* Implemented Return Engine: Multi-factor expected annual return incorporating earnings growth, valuation mean-reversion, and technical momentum.
-* Implemented Synthesis Engine: Expected Sharpe ratio calculation and four-tier risk classification (`FAVORABLE`, `NEUTRAL`, `UNFAVORABLE`, `CRITICAL_RISK`).
-
----
-
-### Phase 5: Portfolio Construction, Evaluation & Rebalancing
-*Status: Completed*
-
-* **Portfolio Construction**: SLSQP optimization solver supporting `MAX_SHARPE`, `MIN_VOLATILITY`, and `BALANCED` objectives subject to single-stock caps, minimum position sizes, and sector limits.
-* **Portfolio Evaluation Engine**: Historical CAGR, Sharpe, Sortino, max drawdown, and Percentage Contribution to Risk (PCR) attribution.
-* **Cash Buffer Accounting**: Explicit risk-free yield recognition ($R_f / 252$) for cash reserves, dampening portfolio drawdown during down markets.
-* **Risk-Driven Rebalance Service**: Temporal risk change detection, fiduciary de-risking into cash buffers without forced churning, and exact rupee trade notional reconciliation.
-
----
-
-### Phase 6: System-Wide Orchestrator & REST API
-*Status: Completed*
-
-* **Central Orchestration Service (`backend/orchestrator/service.py`)**:
-  * Unified workflow entry points for Company Analysis, Portfolio Construction, Evaluation, and Rebalancing.
-  * Thread-safe concurrency running specialist agents in parallel (~0.16s cached execution).
-  * Persistent execution lineage and audit tracking (`orchestration_runs` table).
-* **FastAPI Application (`backend/api/`)**:
-  * Modular routers: `/api/v1/health`, `/api/v1/analysis`, `/api/v1/portfolio`, `/api/v1/runs`.
-  * Auto-generated interactive Swagger UI at `/docs`.
-  * Strict Pydantic input validation, CORS middleware for frontend communication, and standard response envelopes.
-* **Automated Test Coverage**: 84 unit and integration tests passing.
-
----
-
-### Phase 7: Web Dashboard & Frontend Interface
-*Status: Next Phase*
-
-* **Client Onboarding & Profile Configuration**:
-  * Input investment capital (INR).
-  * Select investment objective (Aggressive Growth, Balanced, Capital Preservation).
-  * Configure custom constraint limits (max asset weight, sector caps, min cash buffer).
-* **Portfolio Visualizer**:
-  * Asset allocation breakdown and sector exposure charts.
-  * Historical performance curve vs. NIFTY 50 benchmark.
-  * Downside risk gauges (VaR, drawdown, downside beta).
-* **Risk Monitor & Rebalance Console**:
-  * Real-time alerts on holding risk upgrades or downgrades.
-  * Interactive trade approval modal displaying reconciled buy/sell orders and rationale.
-  * One-click rebalance execution or adjustments.
-
----
-
-### Phase 8: Live Broker Execution & Continuous Monitoring
-*Status: Future Phase*
-
-* Integration with Indian stock brokers (Zerodha Kite Connect, Upstox, Groww) for direct order dispatch upon user confirmation.
-* Automated periodic background checks (daily or weekly risk scan) notifying investors when portfolio risk drifts beyond target thresholds.
-* Tax-loss harvesting and capital gains tax optimization during rebalance events.
+## Optional Future Ideas (Phase 8)
+- Direct broker integration (e.g., Zerodha Kite Connect) for placing approved rebalance orders.
+- Automated scheduled daily/weekly risk-drift alerts via email or chat.
+- Capital-gains tax and lot-level tax-loss harvesting awareness during rebalancing.

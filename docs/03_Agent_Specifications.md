@@ -1,184 +1,93 @@
 # DynamiVest Agent Specifications
 
-This document defines the roles, inputs, internal engines, outputs, and fiduciary rules for each autonomous agent in DynamiVest.
+This guide explains what each agent in DynamiVest does, what data it reads, and what it produces—in simple terms.
 
 ---
 
-## Architecture Overview
+## How the Agents Fit Together
 
-DynamiVest is organized into specialized intelligence agents coordinated through a shared evidence store:
+Four **specialist agents** study different aspects of the market and companies. Their outputs are saved in PostgreSQL (`agent_analyses`), combined by the **Risk & Reward Agent**, and finally used by the **Portfolio Agent** to build or rebalance portfolios.
 
 ```
-[ Fundamental Agent ]  [ Technical Agent ]  [ News Agent ]  [ Market Intelligence Agent ]
-            \                 |                 |                 /
-             \                |                 |                /
-              ▼               ▼                 ▼               ▼
-                       [ Evidence Store & Data Request Bus ]
-                                        │
-                                        ▼
+[ Fundamental ]   [ Technical ]   [ News & Sentiment ]   [ Market Sentiment ]
+       │                │                  │                      │
+       └────────────────┴──────────────────┴──────────────────────┘
+                                     │
+                                     ▼
+                       [ Shared Evidence Store ]
+                                     │
+                                     ▼
                           [ Risk & Reward Agent ]
-                                        │
-                                        ▼
-                       [ Portfolio Management Agent ]
-                       ├── Portfolio Construction
-                       ├── Portfolio Evaluation
-                       └── Risk-Driven Rebalancing
+                                     │
+                                     ▼
+                 [ Portfolio Construction & Rebalancing ]
 ```
 
 ---
 
-## 1. Fundamental Analysis Agent
-
-### Role
-Analyzes company balance sheets, income statements, cash flow statements, and financial ratios to determine underlying business quality and financial stability.
-
-### Inputs
-* Historical annual and quarterly financial filings.
-* Market capitalization and valuation multiples.
-* Peer group financials within the same industry.
-
-### Internal Engines
-* **Statement Analyzer**: Normalizes differing accounting line items across fiscal years.
-* **Scorecard Engine**: Evaluates companies across 5 fundamental pillars:
-  1. *Growth*: Revenue, EBITDA, and EPS trends over 3 to 5 years.
-  2. *Profitability*: Operating margin, return on equity (ROE), return on capital employed (ROCE).
-  3. *Solvency*: Debt-to-equity ratio, interest coverage ratio, liquidity ratios.
-  4. *Earnings Quality*: Cash flow generation compared to reported accounting net income.
-  5. *Valuation*: Relative valuation against historical averages and industry peers.
-* **Forensic Accounting Analyzer**: Screens for aggressive revenue recognition or earnings manipulation indicators.
-* **Cash Flow Bridge**: Verifies whether reported accounting profits successfully turn into free cash flow.
-
-### Outputs
-* `FundamentalAnalysisReport`: Pillar scores (0 to 100), overall fundamental score, solvency assessment, and red flag warnings.
+## 1. Fundamental Analysis Agent (`backend/agents/fundamental/`)
+- **Job:** Judges the financial health, profitability, cash conversion, forensics, and valuation of a company.
+- **Reads:** Annual and quarterly income statements, balance sheets, cash flows, `fundamental_features`, and peer group metrics.
+- **Produces:**
+  - A 5-pillar scorecard (0–100): Profitability, Growth, Solvency, Cash-Flow Quality, and Valuation Appeal.
+  - Forensic checks (Piotroski F-Score, cash-flow vs net-profit reconciliation, DuPont breakdown).
+  - Plain-English research report with thesis points, risks, and industry peer ranking.
+- **Point-in-time rule:** Financial statements only become visible on their `result_date` (or period end + 60 days annual / + 45 days quarterly).
 
 ---
 
-## 2. Technical Analysis Agent
-
-### Role
-Analyzes historical price action, market structure, trend momentum, and multi-timeframe volatility.
-
-### Inputs
-* Daily and 4-hour OHLCV price histories from primary market feeds.
-* Benchmark index price history for relative strength calculations.
-
-### Internal Engines
-* **Deterministic Analyzer**: Calculates RSI, MACD, Moving Average ribbons (20, 50, 200 EMA/SMA), Bollinger Bands, and Average True Range (ATR).
-* **Market Structure Engine**: Identifies swing highs, swing lows, key support and resistance zones, and break-of-structure events.
-* **Baseline Price Forecaster**: GBM statistical baseline producing a median path and 10th to 90th percentile fan. Labelled as heuristic.
-* **Forecast Evaluator & Calibrator**: Continuously checks previous technical forecasts against actual subsequent price outcomes to prevent overconfidence.
-
-### Outputs
-* `TechnicalAnalysisReport`: Trend state (Bullish, Bearish, Consolidating), key support/resistance levels, momentum score, and confidence level.
+## 2. Technical Analysis Agent (`backend/agents/technical/`)
+- **Job:** Studies price trends, momentum, support/resistance levels, past pattern matches, and produces a 21-day forecast interval.
+- **Reads:** Clean daily prices (`price_history_clean`), `technical_features`, `fundamental_features` (for the ML ensemble), and `NIF500` / `INDVIX`.
+- **Produces:**
+  - Trend, momentum, volatility, and drawdown state.
+  - Support & resistance zones from clustered swing highs and lows.
+  - Similar historical setups (pattern analogs) and how the stock moved over the next 20 days.
+  - **21-day ML Forecast (`xs-drift-v2`):** A Ridge + HistGradientBoosting ensemble trained walk-forward on 38 point-in-time technical and fundamental features. Its 10th–90th percentile interval achieved **80.1% empirical coverage** on holdout; its relative ranking IC is **0.081** (`t = 3.80`), while overall single-stock direction accuracy (`48.7%` holdout / `51.6%` full period) means the interval should be treated as context rather than a stand-alone trade signal.
 
 ---
 
-## 3. News & Catalyst Intelligence Agent
-
-### Role
-Monitors financial news, corporate announcements, and regulatory events to evaluate short-term and medium-term impacts on securities.
-
-### Inputs
-* Ingested news headlines and article text from verified market news sources.
-* Corporate disclosure filings and exchange notices.
-
-### Internal Engines
-* **Entity Resolver**: Accurately maps news articles to specific companies and industries.
-* **Catalyst Engine**: Classifies news events into structural categories (Earnings, Regulatory, Contracts, Management, Macro) and estimates half-life decay.
-* **Event Study Engine**: Compares current events against historical analogues to gauge typical market reaction magnitude.
-
-### Outputs
-* `NewsIntelligenceReport`: Catalyst direction (Positive, Negative, Neutral), impact magnitude, estimated duration, and credibility score.
+## 3. News & Sentiment Agent (`backend/agents/news/`)
+- **Job:** Collects, deduplicates, and scores company news and exchange filings, and measures how prices actually reacted to similar past events.
+- **Reads:** `news_items` (NSE announcements, Google News, Economic Times, Moneycontrol, Marketaux, GDELT), `news_item_scores` (`lexicon_v1`), and `news_event_returns`.
+- **Produces:**
+  - Net financial impact score (`-100` to `+100`), dominant direction, and key driver bullets (`impact_reasons`).
+  - Deduplicated multi-source story clusters weighted by recency (7-day half-life) and source reliability.
+  - Historical event study (`CAR [0,1]`, `[0,5]`, `[0,20]` vs `NIF500`) and relative behaviour vs NIFTY 50 and sector index.
+- **Honesty note:** Because headline sentiment alone shows ~50.5% short-term direction agreement (`0.018` Spearman correlation), the UI surfaces actionable catalysts and News-vs-Price alignment as decision context rather than automated buy/sell rules.
 
 ---
 
-## 4. Market Intelligence & Sentiment Agent
-
-### Role
-Evaluates broad macroeconomic conditions, market-wide liquidity, volatility regimes, and sector rotation cycles.
-
-### Inputs
-* Benchmark index prices (NIFTY 50, NIFTY Next 50, Sectoral indices).
-* India VIX (volatility index).
-* Sovereign risk-free rate yield curves (91D T-Bill, 10-year G-Sec).
-* Advance-Decline market breadth statistics.
-
-### Internal Engines
-* **Regime Engine**: Classifies the current macro regime into one of four states:
-  * `BULLISH_EXPANSION`: Low volatility, strong breadth, supportive liquidity.
-  * `BEARISH_CONTRACTION`: High volatility, deteriorating breadth, rising spreads.
-  * `CONSOLIDATION`: Range-bound markets with mixed sectoral momentum.
-  * `TURBULENT`: Sudden volatility spikes or liquidity shocks.
-* **Sector Rotation Engine**: Maps sectors across the four business cycle quadrants: Leading, Weakening, Lagging, or Improving.
-* **Cross-Asset Spillover**: Detects macro pressure from currency fluctuations and bond yield shifts.
-
-### Outputs
-* `MarketSentimentReport`: Regime classification, India VIX trend, leading and lagging sectors, and overall market environment risk score.
+## 4. Market Sentiment Agent (`backend/agents/market_sentiment/`)
+- **Job:** Measures overall market health and identifies which sectors and macro drivers are leading or creating stress.
+- **Reads:** Index prices (`NIF500`, `NIF50`, `INDVIX`, sector indices), commodities/FX (`GOLD`, `SILVER`, `CRUDEOIL`, `COPPER`, `USDINR`), and market breadth features.
+- **Produces:**
+  - **Market Regime:** Health score (0–100) across Trend, Breadth, Volatility, and Macro Stress, plus regime transition probabilities.
+  - **Sector Rotation (RRG):** Maps 11 sectors into Leading, Emerging, Weakening, or Lagging quadrants with 20-day forward win rates.
+  - **Cross-Asset Spillovers & Historical Analogues:** Lead-lag correlations, shock transmitters/receivers, and matching past market environments.
 
 ---
 
-## 5. Risk & Reward Assessment Agent
-
-### Role
-Synthesizes the findings of Fundamental, Technical, News, and Market Intelligence agents into definitive risk and expected return figures for each security.
-
-### Inputs
-* Analysis snapshots from the four specialist agents via the Evidence Store.
-* Sovereign risk-free rate for the requested evaluation date.
-* 252-day historical price return series for securities and benchmarks.
-
-### Internal Engines
-* **Risk Engine**:
-  * Realized and forecast annualized volatility.
-  * Systematic beta ($\beta$) against the market benchmark.
-  * Downside deviation and semi-variance.
-  * 1-day 95% Value at Risk (VaR) and Conditional VaR (CVaR).
-  * Historical maximum drawdown.
-* **Return Engine**:
-  * Multi-factor expected annual return incorporating fundamental earnings growth, dividend yield, valuation reversion, and technical momentum.
-  * Expected alpha over the benchmark.
-* **Synthesis Engine**:
-  * Calculates the Expected Sharpe Ratio:
-    $$E[SR] = \frac{E[R] - R_f}{\sigma}$$
-  * Assigns overall risk-reward classification: `FAVORABLE`, `NEUTRAL`, `UNFAVORABLE`, or `CRITICAL_RISK`.
-
-### Outputs
-* `RiskRewardReport`: Quantitative risk metrics, expected returns, risk-adjusted score, and conviction level.
+## 5. Risk & Reward Agent (`backend/agents/risk_reward/`)
+- **Job:** Combines all four specialist agents into one quantitative risk-and-return profile for a stock.
+- **Reads:** Specialist outputs from `agent_analyses`, 252-day stock/benchmark returns, and RBI 10-year G-Sec yields (`risk_free_rates`).
+- **Produces:**
+  - **9-Factor Risk Decomposition (0–100):** Market, Systematic, Volatility, Downside, Drawdown, Liquidity, Fundamental, Technical, and Event risk.
+  - **Tail & Efficiency Metrics:** Annualized volatility, Beta, Downside Beta, Max Drawdown, 1D 95%/99% VaR & CVaR, Sharpe, Sortino, Treynor, Calmar, and Omega ratios.
+  - **CAPM Hurdle & Return Attribution:** Breaks down the heuristic 12M expected return (risk-free baseline + fundamental + technical + market + news − risk penalty) and Bull/Base/Bear scenarios.
+  - **Signal Alignment:** Flags convergence or conflicts across the four specialists and lists superior peer alternatives.
 
 ---
 
-## 6. Portfolio Construction & Rebalancing Agent
+## 6. Portfolio Construction & Rebalancing Agent (`backend/agents/portfolio/`)
+- **Job:** Turns individual stock assessments into diversified portfolios, audits existing holdings, and protects capital when risk rises.
+- **Modes:**
+  1. **Construction:** Solves constrained SLSQP optimization (`MAX_SHARPE`, `MIN_VOLATILITY`, `RISK_PARITY`, `EQUAL_WEIGHT`) respecting min/max stock weights, sector caps, and a mandatory cash buffer.
+  2. **Evaluation:** Measures historical CAGR, volatility, tracking error, information ratio, VaR/CVaR, and Percentage Contribution to Risk (`PCR`) per holding.
+  3. **Risk-Driven Rebalancing:** Compares current vs baseline volatility, downside beta, and PCR; preserves healthy positions (`MAINTAIN`/`HOLD`), moves high-risk holdings into the interest-earning cash buffer (`Rf / 252`) without unnecessary churning, and generates INR trade tickets with **₹0.00 accounting discrepancy**.
 
-### Role
-Constructs optimal portfolios, evaluates client portfolios, detects changes in holding risk, and calculates exact trade rebalancing orders.
+---
 
-### Sub-Services
-1. **Portfolio Construction Service**:
-   * Uses an SLSQP optimization engine to build efficient portfolios.
-   * Supports objectives: `MAX_SHARPE` (Tangency portfolio), `MIN_VOLATILITY`, `BALANCED`, `EQUAL_WEIGHT`.
-   * Enforces portfolio guardrails:
-     * Minimum position weight (e.g., 5%).
-     * Maximum single-stock weight (e.g., 35% - 40%).
-     * Maximum sector concentration (e.g., 50%).
-     * Mandatory cash liquidity buffer (e.g., 5%).
-
-2. **Portfolio Evaluation Service**:
-   * Evaluates any client portfolio over an identical historical observation window.
-   * Calculates realized CAGR, annualized volatility, Sharpe ratio, Sortino ratio, and maximum drawdown.
-   * Computes Percentage Contribution to Risk (PCR) to reveal concentration hotspots.
-   * Computes Effective Number of Constituents (ENC) to verify true diversification.
-   * Credits uninvested cash with daily risk-free interest ($R_f / 252$) as a downside cushion.
-
-3. **Risk-Driven Rebalance Service**:
-   * Compares the latest risk assessment against previous assessments for each holding.
-   * Detects meaningful risk increases in volatility, beta, drawdown, or fundamental scores.
-   * Generates actionable candidates per asset: `MAINTAIN`, `REDUCE`, `EXIT`, `INCREASE`.
-   * Reconciles trade execution notionals so target weights exactly match target values:
-     $$\text{Target Value} = w_i^{\text{target}} \times \text{Total Portfolio Value}$$
-     $$\text{Trade Notional} = \text{Target Value} - \text{Current Value}$$
-
-### Fiduciary Rules
-* **No Forced Churning**: Healthy holdings with benign or moderate risk are maintained (`[HOLD]`). The agent does not sell good holdings merely to buy new stocks.
-* **Capital Preservation in Weak Markets**: When risk increases or broad market conditions are unfavorable, liquidated capital moves into the cash buffer to preserve principal.
-* **Zero Emojis**: All recommendations use clean, formal tags (`[BUY]`, `[SELL]`, `[HOLD]`, `[BUFFERED]`).
-* **Exact Accounting**: Total portfolio value equals the sum of all security market values plus cash at all times, with zero unexplained residual discrepancy.
+## 7. Grounded Explainer Agent (`backend/agents/explainer/`)
+- **Job:** Writes plain-English answers and summaries using a local Ollama LLM (`qwen2.5:3b` by default) or deterministic fallback.
+- **Guardrail:** Checks every sentence against cited facts from `agent_analyses` and drops any sentence containing unsupported numbers.

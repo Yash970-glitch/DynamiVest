@@ -1,75 +1,93 @@
 # DynamiVest
 
-Institutional-grade, multi-agent AI wealth and portfolio management system for Indian equities (NSE/BSE).
+An AI-assisted Indian stock research and portfolio management platform (NSE/BSE), built with FastAPI, PostgreSQL, and a fast local web interface.
 
-DynamiVest combines fundamental forensic accounting, quantitative technical analysis, news catalyst modeling, macroeconomic regime identification, and fiduciary portfolio optimization into an integrated, transparent decision platform.
-
----
-
-## Architecture Overview
-
-DynamiVest is organized into specialized autonomous intelligence agents coordinated through a shared evidence store:
-
-```
-[ Fundamental Agent ]  [ Technical Agent ]  [ News Agent ]  [ Market Intelligence Agent ]
-            \                 |                 |                 /
-             \                |                 |                /
-              ▼               ▼                 ▼               ▼
-                       [ Evidence Store & Data Request Bus ]
-                                        │
-                                        ▼
-                          [ Risk & Reward Agent ]
-                                        │
-                                        ▼
-                       [ Portfolio Management Agent ]
-                       ├── Portfolio Construction (SLSQP Optimizer)
-                       ├── Portfolio Evaluation (CAGR, Sharpe, Drawdown, PCR Attribution)
-                       └── Risk-Driven Rebalancing (Fiduciary Capital Preservation)
-                                        │
-                                        ▼
-                       [ Central Orchestration Service ]
-                                        │
-                                        ▼
-                         [ FastAPI REST API (/api/v1) ]
-```
+DynamiVest brings together company financials, technical price structure, multi-source news, market regime tracking, risk-reward scoring, portfolio optimization, and a Screener.in-style stock screener in one place—while enforcing strict point-in-time data rules and honest accuracy reporting.
 
 ---
 
-## Core Capabilities
+## How It Works (In Simple Terms)
 
-1. **Deterministic Single-Company Analysis**:
-   - Synthesizes Fundamental, Technical, News, and Market Sentiment agents into an expected return, risk profile, and conviction rating.
-2. **Constrained Portfolio Construction**:
-   - Solves for optimal asset weights under user-specified capital, max asset caps, sector limits, and mandatory cash buffer reserves.
-3. **Portfolio Historical & Tail-Risk Evaluation**:
-   - Audits CAGR, realized volatility, Sharpe ratio, Sortino ratio, 1-day 95% VaR/CVaR, and Percentage Contribution to Risk (PCR).
-   - Accounts for risk-free daily interest ($R_f / 252$) on cash reserves.
-4. **Fiduciary Risk-Driven Rebalancing**:
-   - Compares temporal risk metrics across portfolio holdings.
-   - Preserves healthy assets without forced stock churning (`[HOLD]`).
-   - Liquidates high-risk holdings directly into the cash buffer to wait for favorable market regimes.
-   - Enforces exact rupee trade notional reconciliation with ₹0.00 discrepancy.
+DynamiVest splits equity research into specialized workers ("agents") that each look at one part of the picture, save their findings into PostgreSQL, and feed into decision tools:
+
+```
+  [ Fundamental ]     [ Technical ]     [ News & Sentiment ]     [ Market Sentiment ]
+   Financials &        Price Trends,     Headlines, Filings       Market Health, VIX,
+   Forensic Checks     S/R & ML Band     & Event Studies          RRG Sector Rotation
+         │                   │                   │                        │
+         └───────────────────┴───────────────────┴────────────────────────┘
+                                         │
+                                         ▼
+                          [ Shared Evidence Store (Postgres) ]
+                                         │
+                                         ▼
+                             [ Risk & Reward Agent ]
+                     Risk Breakdown, CAPM Hurdle, Alpha & Scenarios
+                                         │
+                                         ▼
+                        [ Portfolio Construction & Rebalancing ]
+                     SLSQP Optimizer, Evaluation & Fiduciary Rebalance
+                                         │
+                                         ▼
+                        [ FastAPI REST API + Web UI (/ui/) ]
+```
+
+---
+
+## Web App Modules (`/ui/`)
+
+Open **http://127.0.0.1:8000/ui/** once the server is running. Every page reads from your local PostgreSQL database (no external build step required).
+
+1. **Home & Market Pulse (`#/`)**:
+   - NIFTY 50 stock ticker, major index cards, India VIX & commodities/FX strip (Gold, Silver, Crude Oil, Copper, USD/INR), interactive TradingView Lightweight Charts, market breadth, sector heatmap, and sector rotation table.
+2. **Stock Screener (`#/m/screener`)**:
+   - Screener.in-style filter engine across all 2,300+ companies using valuation, profitability, growth, cash-flow, and technical metrics.
+   - Includes 1-click preset screens, quick-add metric chips, **inline editable filter values & operators**, a custom condition builder, a collapsible boolean formula editor (`AND` / `OR` / parentheses), saved screens, editable columns, cohort medians, and CSV export.
+3. **Technical Analyst (`#/m/technical`)**:
+   - Universe scanner ranked by technical strength plus per-stock candlestick charts with support/resistance levels, EMAs, historical analog paths, and 21-day ML forecast bands.
+4. **Fundamental Analyst (`#/m/fundamental`)**:
+   - Screener-style Profit & Loss, Balance Sheet, Cash Flow, and Ratios with year-on-year growth on every line (`₹ crore` + TTM), plus the agent's detailed thesis, scorecard, forensic checks, and peer comparison.
+5. **News & Sentiment (`#/m/news-sentiment`)**:
+   - Filters out routine disclosure noise to highlight actionable catalysts (earnings, order wins, M&A, ratings, regulatory news), shows **News vs Price alignment**, lexicon scoring drivers, deduplicated weighted stories, relative benchmark behaviour, and abnormal-return event studies.
+6. **Market Sentiment (`#/m/market-sentiment`)**:
+   - Market regime diagnostics (health, trend, breadth, volatility, macro stress), transition probabilities, Relative Rotation Graph (RRG), 20-day forward sector bias, cross-asset spillovers, historical market analogues, and clickable regime history timeline.
+7. **Risk & Reward (`#/m/risk-reward`)**:
+   - Universe Risk-vs-Return scatter plot, RBI 10Y G-Sec yield curve, and per-company 9-factor risk breakdown, CAPM hurdle, 12-month return attribution, tail risk (`VaR` / `CVaR` / drawdown), Bull/Base/Bear scenarios, and peer alternatives.
+8. **Construction & Rebalancing (`#/m/portfolio`)**:
+   - Pre-loaded with stored portfolio runs plus interactive tools to **Construct** constrained optimal portfolios (`MAX_SHARPE`, `MIN_VOLATILITY`, `RISK_PARITY`, `EQUAL_WEIGHT`), **Evaluate** historical risk/return & risk contribution (`PCR`), and run **Risk-Driven Fiduciary Rebalancing** with exact `₹0.00` accounting reconciliation.
+9. **Classic Single-Company View (`/ui/classic/`) & News / Indices Views (`#/news`, `#/indices`)**:
+   - Full cited explanation view (optional local Ollama LLM) and dedicated index/news browsers.
+
+---
+
+## Model Validation & Honesty Rules
+
+DynamiVest separates what models do well from where they are uncertain:
+
+- **Point-in-Time Discipline:** Every agent accepts `as_of_date`. Prices and indicators stop at that date, and financial statements only count once filed (`result_date`, or period end + 60 days annual / + 45 days quarterly).
+- **Technical + Fundamental 21-Day Ensemble (`xs-drift-v2`, [technical_walkforward.md](reports/technical_walkforward.md)):**
+  - Trained walk-forward across `2,492,089` stock-days (`2,072` NSE stocks) using 38 cross-sectional technical, OHLCV, liquidity, sector-relative, and point-in-time fundamental features.
+  - On the strict out-of-sample holdout (`2024-10-22` to `2026-09-09`): **80.1% coverage** for its 80% interval (target `80%`), **IC `0.081` (`t = 3.80`)**, **`3.68%`** top-minus-bottom decile 21-day spread (**`78.9%`** long-short win rate across holdout periods), and **`48.7%`** all-stock directional hit rate (**`51.6%`** full 2022–2026 period).
+- **News Event Study ([news_event_study.md](reports/news_event_study.md)):**
+  - Across `103,097` story-company events (`NIF500` benchmark), raw headline tone shows ~50.5% short-term direction agreement (`0.018` Spearman correlation)—meaning news tone is best used as qualitative/event context rather than an automated trading trigger.
+- **Grounded Explanations:** The local explainer drops any sentence containing a number not found in the cited agent data.
 
 ---
 
 ## Getting Started
 
 ### 1. Prerequisites
-* Python 3.11+
-* PostgreSQL 15+
+- Python 3.11+
+- PostgreSQL 15+
 
-### 2. Installation
-Clone the repository and set up your virtual environment:
-
+### 2. Setup
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 3. Database Configuration
-Configure database access in `.env`:
-
+Configure `.env` (see `.env.example`):
 ```env
 DB_NAME=dynamivest
 DB_USER=postgres
@@ -79,105 +97,43 @@ DB_PORT=5432
 ```
 
 Run database migrations:
-
 ```bash
-python -m backend.database.migrations.runner
+.venv/bin/python -m backend.database.migrations.runner
 ```
 
----
-
-## Running Locally (web UI + API)
-
+### 3. Optional Data Refresh & Model Training
 ```bash
-python -m backend.database.migrations.runner        # applies migrations 013-015 (price quality, news hub, event returns)
-.venv/bin/python scripts/run_price_quality.py         # fix split/bonus breaks and mixed-security segments
-.venv/bin/python scripts/train_technical_model.py     # walk-forward train + validate (writes models/technical/)
-.venv/bin/python scripts/refresh_news.py feeds        # Economic Times + Moneycontrol RSS
-.venv/bin/python scripts/refresh_news.py nse-backfill --years 2   # NSE filings history (slow, resumable)
-.venv/bin/python scripts/run_event_study.py           # price reaction to news (reports/news_event_study.md)
-ollama serve & ollama pull qwen2.5:3b                 # optional: local LLM for cited explanations
+.venv/bin/python scripts/run_price_quality.py              # clean split/bonus breaks in price history
+.venv/bin/python scripts/train_technical_model.py          # walk-forward train + validate (models/technical/)
+.venv/bin/python scripts/refresh_news.py feeds             # Economic Times + Moneycontrol RSS
+.venv/bin/python scripts/run_event_study.py                # compute abnormal returns for news events
+```
+
+### 4. Run the Live App & API
+```bash
 .venv/bin/uvicorn backend.api.main:app --host 127.0.0.1 --port 8000
 ```
-
-Then open **http://127.0.0.1:8000/ui/**. The app opens with a landing screen, then the home dashboard:
-a NIFTY 50 stock ticker, index cards with a compact news box, an India VIX and commodities strip, an index
-chart built on TradingView Lightweight Charts (drag to pan, scroll to zoom, 1D/1W/1M candles, EMAs) with
-1D to 5Y performance, and the market pulse (regime, breadth, news tone, sector heatmap and rotation).
-The **Fundamental Analyst** page (`#/m/fundamental`) searches any NIFTY 500 company and shows its profit &
-loss, balance sheet, cash flow and ratios with year-on-year growth for every line (Rs crore, TTM column,
-compounded growth), plus a Detailed analysis view with the agent's research report, scores, forensic checks
-and an industry peer comparison. Other agent pages are placeholders until they are designed.
-Every number comes from Postgres through `/api/v1/dashboard/*` and `/api/v1/fundamentals/*`; nothing is live,
-and each block shows the date its data ends. While the server runs it fetches the Economic Times and
-Moneycontrol RSS feeds every 10 minutes (`DYNAMIVEST_NEWS_AUTOREFRESH=0` turns that off,
-`DYNAMIVEST_NEWS_REFRESH_MINUTES` changes the interval). Lightweight Charts is vendored in
-`frontend/vendor/` under its Apache-2.0 licence, so the app needs no build step or internet access.
-
-The earlier single-company UI is at **/ui/classic/**: pick a stock and it runs the agents and shows the
-overview, cited explanation, fundamental report, technical forecast, news and market regime.
-Deep links work: `/ui/classic/#TCS@2025-03-03/fundamental`. The new app's search opens companies there.
-
-Environment options: `DYNAMIVEST_LLM_MODEL` (default `qwen2.5:3b`), `OLLAMA_HOST`, `DYNAMIVEST_API_KEY`
-(require `X-API-Key` on `/api/v1`), `DYNAMIVEST_CORS_ORIGINS`.
-
-### Honesty and point-in-time rules
-
-* Every agent takes `as_of_date`. Prices, features and index data are cut at that date; financial statements
-  count only once filed (result date, else period end + 60 days annual / + 45 days quarterly).
-* Historical runs never reuse evidence computed with later data, and live runs never reuse historical snapshots.
-* The technical forecaster is selected and scored by walk-forward validation; see
-  `reports/technical_walkforward.md`. It shows no reliable directional skill out of sample, and says so.
-* Expected returns and scenario probabilities remain heuristic and are flagged `is_heuristic` with a methodology.
-* The explainer keeps a sentence only if every number in it is found in the cited data.
+- **Web App:** http://127.0.0.1:8000/ui/
+- **Classic UI:** http://127.0.0.1:8000/ui/classic/
+- **Swagger API Docs:** http://127.0.0.1:8000/docs
+- **Health Check:** http://127.0.0.1:8000/api/v1/health
 
 ---
 
-## Running the API Server
-
-Start the local FastAPI development server:
-
-```bash
-.venv/bin/uvicorn backend.api.main:app --host 127.0.0.1 --port 8000 --reload
-```
-
-Once running:
-* **Interactive Swagger UI**: `http://localhost:8000/docs`
-* **Alternative ReDoc Documentation**: `http://localhost:8000/redoc`
-* **Health Check**: `http://localhost:8000/api/v1/health`
-
----
-
-## Running Verification Scripts & Tests
-
-### Verification Scripts
-* **System-Wide Orchestration & API Endpoints**:
-  ```bash
-  .venv/bin/python scripts/verify_system_orchestration.py
-  ```
-* **Portfolio Construction & Evaluation**:
-  ```bash
-  .venv/bin/python scripts/verify_portfolio_agent.py
-  ```
-* **Risk-Driven Portfolio Rebalance**:
-  ```bash
-  .venv/bin/python scripts/verify_portfolio_rebalance.py
-  ```
-
-### Automated Test Suite
-Run the test suite (uses the local Postgres for the DB-backed tests):
-
+## Running Tests & Verification
 ```bash
 .venv/bin/python -m pytest -q
+.venv/bin/python scripts/verify_system_orchestration.py
+.venv/bin/python scripts/verify_portfolio_agent.py
+.venv/bin/python scripts/verify_portfolio_rebalance.py
 ```
 
 ---
 
-## Documentation
-
-Comprehensive technical documentation is available in the `docs/` folder:
-* [01_Database_Schema.md](docs/01_Database_Schema.md): PostgreSQL schema and 12 database migrations.
-* [02_Project_Structure.md](docs/02_Project_Structure.md): Directory breakdown and module responsibilities.
-* [03_Agent_Specifications.md](docs/03_Agent_Specifications.md): Specifications for all 6 autonomous agents.
-* [04_Data_Flow.md](docs/04_Data_Flow.md): End-to-end data lifecycle from providers to trade orders.
-* [05_API_Contracts.md](docs/05_API_Contracts.md): Data schemas, Pydantic contracts, and REST API envelopes.
-* [06_Development_Roadmap.md](docs/06_Development_Roadmap.md): Project phases, completed milestones, and upcoming UI features.
+## Documentation (`docs/`)
+- [01_Database_Schema.md](docs/01_Database_Schema.md) — PostgreSQL tables, migrations, and views.
+- [02_Project_Structure.md](docs/02_Project_Structure.md) — Plain-English guide to every folder in `backend/` and `frontend/`.
+- [03_Agent_Specifications.md](docs/03_Agent_Specifications.md) — What each of the 6 agents (+ Explainer) takes in and produces.
+- [04_Data_Flow.md](docs/04_Data_Flow.md) — How data moves from market feeds to portfolio trade tickets.
+- [05_API_Contracts.md](docs/05_API_Contracts.md) — All REST API routes and data shapes.
+- [06_Development_Roadmap.md](docs/06_Development_Roadmap.md) — Completed phases and future ideas.

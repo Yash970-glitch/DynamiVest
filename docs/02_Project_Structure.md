@@ -1,168 +1,82 @@
-# DynamiVest Project Structure Documentation
+# DynamiVest Project Structure
 
-This document explains the organization of the DynamiVest repository, the responsibility of each folder, and where each major feature lives.
+A plain-English guide to where everything lives in DynamiVest.
 
 ---
 
-## High-Level Repository Layout
+## Top-Level Layout
 
 ```
 DynamiVest/
-├── backend/                  # Core backend application code
-│   ├── agents/               # Autonomous analysis and portfolio agents
-│   ├── api/                  # FastAPI application, routers, and request/response schemas
-│   ├── config/               # System configuration, paths, and constants
-│   ├── database/             # Schema, migrations, connections, and seeds
-│   ├── etl/                  # Extract, Transform, Load pipelines
-│   ├── features/             # Feature stores (technical, fundamental, market)
-│   ├── orchestrator/         # System-wide workflow coordinator and execution audit
-│   └── providers/            # External data provider clients (APIs and scrapers)
-├── docs/                     # Project architecture and technical documentation
-├── scripts/                  # Command-line runners and verification scripts
-├── tests/                    # Automated unit, integration, and regression tests
-├── requirements.txt          # Python dependencies
-└── README.md                 # Project introduction
+├── backend/          # Python backend: agents, API routes, database, ETL, and ML models
+├── frontend/         # Static web app (/ui/ and /ui/classic/) using vanilla ES modules
+├── docs/             # Project documentation
+├── models/           # Trained walk-forward ML artifacts (generated locally, gitignored)
+├── reports/          # Validation reports (technical_walkforward.md, news_event_study.md)
+├── scripts/          # CLI runners for ETL, training, news refresh, and verification
+├── tests/            # Automated pytest/unittest suite
+├── requirements.txt  # Python packages
+└── README.md         # Quick-start guide
 ```
 
 ---
 
-## Detailed Directory Breakdown
+## 1. `frontend/` — The Web Application
+Zero build step required; served directly by FastAPI at `/ui/`.
 
-### 1. `backend/agents/`
-Contains the specialist intelligence agents and the portfolio management agent.
-
-* **`common/`**: Shared infrastructure across all agents.
-  * `evidence_store.py`: Persistence layer for structured point-in-time analysis snapshots (`agent_evidence_store`).
-  * `data_request_manager.py`: Request coordination bus to deduplicate queries across agents.
-  * `freshness_policy.py`: Enforces data freshness thresholds and guards against look-ahead bias.
-  * `data_availability.py`: Inspects availability of historical data across dates.
-
-* **`fundamental/`**: Evaluates corporate balance sheets, profitability, and accounting quality.
-  * `agent.py`: Orchestrates fundamental analysis for a company.
-  * `statement_analyzer.py`: Normalizes financial statements.
-  * `scorecard.py`: Computes 5-pillar fundamental scores (Growth, Profitability, Solvency, Quality, Valuation).
-  * `forensics.py`: Detects earnings manipulation (Beneish M-Score style forensics).
-  * `cash_flow_bridge.py`: Reconciles net income to free cash flow generation.
-  * `peer_benchmark.py`: Evaluates companies against peer groups.
-
-* **`technical/`**: Analyzes market structure, price trends, and multi-timeframe price behavior.
-  * `agent.py`: Main technical analysis orchestrator.
-  * `deterministic.py`: Computes RSI, MACD, Moving Averages, Bollinger Bands, and ADX.
-  * `baseline_forecaster.py`: GBM statistical baseline price forecaster (Kronos is not integrated).
-  * `market_structure.py`: Identifies support/resistance levels and trend stages.
-  * `evaluator.py`: Backtests and evaluates technical forecast accuracy.
-
-* **`news/`**: Extracts and interprets news catalysts and sentiment.
-  * `agent.py`: Main news intelligence agent.
-  * `catalyst_engine.py`: Categorizes news catalysts and applies half-life decay models.
-  * `event_study.py`: Evaluates historical price reactions following similar news events.
-  * `entity_resolver.py`: Maps company names and tickers in news articles.
-
-* **`market_sentiment/`**: Macro and market-wide intelligence.
-  * `agent.py`: Aggregates market regime data.
-  * `regime_engine.py`: Classifies broad market condition (Bullish, Bearish, Sideways, Turbulent).
-  * `sector_rotation_engine.py`: Tracks business cycle sector rotations.
-  * `cross_asset_engine.py`: Analyzes bond yields, currency moves, and commodity spillovers.
-
-* **`risk_reward/`**: Synthesizes inputs from specialist agents into actionable risk and return metrics.
-  * `agent.py`: Main risk-reward coordinator.
-  * `risk_engine.py`: Computes volatility, systematic beta, downside deviation, VaR, and CVaR.
-  * `return_engine.py`: Computes multi-factor expected return and expected alpha.
-  * `synthesis_engine.py`: Combines risk and return into risk-reward classification and conviction ratings.
-
-* **`portfolio/`**: Portfolio construction, client portfolio evaluation, and risk-driven rebalancing.
-  * `agent.py`: Unified portfolio agent interface.
-  * `construction_service.py`: Builds optimal allocations using constrained optimization.
-  * `evaluation_engine.py`: Evaluates existing portfolios for CAGR, Sharpe, Sortino, VaR, and PCR risk attribution.
-  * `optimization_engine.py`: SLSQP numerical solver with diversification and sector constraints.
-  * `risk_monitor.py`: Detects meaningful risk increases between historical evaluation dates.
-  * `rebalance_service.py`: Generates reconciled trade orders and routes de-risked capital into cash buffers.
+- `index.html`, `css/app.css`: App shell, dark/light terminal styling, layout grids.
+- `js/main.js`: Sign-in/intro screen, sidebar navigation, top search bar, and hash router (`#/...`).
+- `js/util.js`: API fetch wrapper, caching, number/date/INR formatting, SVG sparklines, icons.
+- `js/components/`: Reusable widgets (`indexChart.js` using TradingView Lightweight Charts, `newsFeed.js`).
+- `js/pages/`:
+  - `home.js`: NIFTY 50 ticker, index cards, India VIX & commodities, chart, market pulse & heatmap.
+  - `indices.js`: Full index directory and candlestick chart browser.
+  - `modules.js`: Agent Dashboard (`#/hub`) showing coverage across all agents, plus `#/news`.
+  - `screener.js`: Screener.in-style stock screener with editable inline filters, presets, and CSV export.
+  - `fundamental.js`: Financial statements with YoY growth, TTM, peer benchmarks, and agent report.
+  - `technical.js`: Universe technical scanner and per-stock chart with S/R, analogs, and ML bands.
+  - `newsSentiment.js`: Actionable catalyst feed, News-vs-Price alignment, weighted stories, and event studies.
+  - `marketSentiment.js`: Regime scorecards, RRG sector rotation plot, cross-asset spillovers, and timeline.
+  - `riskReward.js`: Universe Risk-vs-Return scatter, RBI G-Sec curve, 9-factor risk, and scenarios.
+  - `portfolio.js`: Stored portfolio browser + interactive Construction, Evaluation, and Rebalance forms.
+  - `settings.js`: Theme, display name, number format, and news auto-refresh settings.
+- `classic/`: Earlier single-company analysis view (`/ui/classic/`) with cited LLM explanations.
+- `vendor/`: Vendored TradingView Lightweight Charts library.
 
 ---
 
-### 2. `backend/database/`
-Database connectivity, table definitions, and migrations.
+## 2. `backend/api/` — FastAPI Server & REST Routes
+Entry point is `main.py` (serves `/api/v1/*`, `/docs`, `/redoc`, `/ui/`, and starts background RSS news refresh & cache warmup).
 
-* **`connection.py`**: Thread-safe PostgreSQL connection factory and context managers.
-* **`migrations/`**: Sequenced SQL scripts (`001_...` to `011_...`) tracking schema evolution.
-* **`migrations/runner.py`**: Automated migration runner that applies pending migrations in order.
-* **`schema/`**: Baseline DDL files for core reference tables.
-* **`seeds/`**: Initial reference data seed scripts (e.g., seeding data providers).
-
----
-
-### 3. `backend/etl/`
-Data ingestion pipelines that extract raw financial data, transform it into standard formats, and load it into PostgreSQL.
-
-* **`extract.py`**: Extraction wrappers.
-* **`transform.py`**: Cleans and validates incoming numbers, dates, and symbols.
-* **`loaders/`**: Dedicated loader modules for companies, financial statements, historical prices, and index data.
-* **`pipelines/`**: End-to-end runnable pipelines (e.g., `company_pipeline.py`, `financial_pipeline.py`, `technical_pipeline.py`).
+- `routes/health.py`: System and PostgreSQL health check (`/api/v1/health`).
+- `routes/dashboard.py`: Home dashboard data (indices, breadth, heatmap, live news feed, freshness, agent counts).
+- `routes/fundamentals.py`: Screener-style P&L, Balance Sheet, Cash Flow, TTM, and industry peers.
+- `routes/technicals.py`: Universe scanner, empirical setup track records, and per-stock chart/forecast payload.
+- `routes/news_hub.py`: Decision-oriented news overview, actionable catalyst feed, and company dossiers.
+- `routes/market_hub.py`: Stored Market Sentiment snapshots, historical regime timeline, and refresh trigger.
+- `routes/risk_reward_hub.py`: Universe Risk & Reward matrix, RBI G-Sec history, and company risk/return details.
+- `routes/portfolio.py`: Stored portfolio archive plus live `POST /construct`, `/evaluate`, `/rebalance`.
+- `routes/screener.py`: Safe boolean query parser and cached universe filter engine.
+- `routes/analysis.py`, `routes/runs.py`, `routes/insights.py`: Multi-agent run triggers, background jobs, and cited LLM explainer.
 
 ---
 
-### 4. `backend/features/`
-Feature engineering services that compute standardized metrics from raw historical records.
-
-* **`technical/`**: Computes moving averages, volatility indicators, and oscillators.
-* **`fundamental/`**: Computes debt-to-equity, return on capital, margin trends, and valuation multiples.
-* **`market/`**: Computes advance-decline breadth, index momentum, and market regime metrics.
-
----
-
-### 5. `backend/providers/`
-External integration adapters for fetching financial data.
-
-* **`finedge/`**: Integration for corporate actions, company profiles, and index information.
-* **`yahoo/`**: Real-time and historical OHLCV price bars for stocks and benchmark indices.
-* **`rbi/`**: Reserve Bank of India scraper for risk-free G-Sec and Treasury bill rates.
-* **`marketaux/`**: Financial news API integration.
+## 3. `backend/agents/` — Autonomous Intelligence & Decision Agents
+- `common/`: Shared evidence store (`agent_analyses`), request deduplication, symbol resolver, and SEBI LODR point-in-time filing rules (`point_in_time.py`).
+- `fundamental/`: Statement normalizer, 5-pillar scorecard, forensics, cash-flow bridge, and research report generator.
+- `technical/`: Deterministic indicators, support/resistance detection, pattern analogs, GBM baseline, and `ml/` walk-forward forecasting package (`dataset.py`, `model.py`, `walkforward.py`, `forecaster.py`).
+- `news/`: Lexicon scorer (`lexicon.py`), multi-source `NewsHub`, catalyst engine, and event study runner.
+- `market_sentiment/`: Regime classifier, RRG sector rotation, 20D sector forward bias, cross-asset spillover, and historical analogues.
+- `risk_reward/`: 9-factor risk decomposition, CAPM hurdle, multi-horizon return attribution, scenarios, and peer alternatives.
+- `portfolio/`: SLSQP portfolio optimizer, historical portfolio evaluator, temporal risk shift monitor, and fiduciary cash-preserving rebalancer.
+- `explainer/`: Grounded narrative generator using local Ollama LLM with strict numeric fact verification.
 
 ---
 
-### 6. `backend/orchestrator/`
-Central workflow orchestration layer coordinating multi-agent execution pipelines.
-
-* **`service.py`**: Executes end-to-end workflows: single-company analysis, portfolio construction, portfolio evaluation, and risk-driven rebalancing.
-* **`schema.py`**: Data contracts for execution steps, workflow statuses, and canonical `WorkflowResult` objects.
-
----
-
-### 7. `backend/api/`
-FastAPI REST application serving HTTP endpoints for web and frontend integrations.
-
-* **`main.py`**: FastAPI application entry point, CORS middleware, and API v1 router mounting.
-* **`schemas.py`**: Pydantic request and response models with input validation.
-* **`routes/analysis.py`**: Security analysis endpoints (`POST /api/v1/analysis/company`, `GET /api/v1/analysis/company/{symbol}`).
-* **`routes/portfolio.py`**: Portfolio management endpoints (`/construct`, `/evaluate`, `/rebalance`).
-* **`routes/runs.py`**: Workflow audit retrieval endpoints (`GET /api/v1/runs/{run_id}`).
-* **`routes/health.py`**: Database connectivity and system health checks (`GET /api/v1/health`).
-
----
-
-### 8. `backend/config/`
-System settings and environment variables.
-
-* **`settings.py`**: Reads `.env` configuration (database credentials, API keys, log levels).
-* **`constants.py`**: Fixed domain values (risk-free rates, default constraint limits, confidence bands).
-
----
-
-### 9. `scripts/`
-Executable command-line scripts to verify functionality and test agents independently.
-
-* `verify_system_orchestration.py`: End-to-end multi-agent orchestration and API workflow verification.
-* `verify_portfolio_agent.py`: Tests portfolio construction and portfolio evaluation.
-* `verify_portfolio_rebalance.py`: Tests risk change detection, rebalance calculations, and trade reconciliation.
-* `verify_risk_reward_agent.py`: Verifies risk and return metrics for individual securities.
-
----
-
-### 10. `tests/`
-Automated test suite using `unittest` and `pytest`.
-
-* `test_orchestrator.py`: Tests `OrchestrationService` workflows, evidence caching, and error handling.
-* `test_api.py`: Tests FastAPI endpoints with `TestClient` for HTTP status codes, validation, and responses.
-* `test_portfolio_agent.py`: Tests portfolio construction constraints and evaluation mathematics.
-* `test_portfolio_rebalance.py`: Tests risk change detection, trade reconciliation, and cash accounting.
-* Additional unit tests for providers, ETL loaders, and feature engines.
+## 4. `backend/database/`, `backend/etl/`, `backend/features/`, `backend/providers/`, `backend/orchestrator/`
+- `database/`: PostgreSQL connection helper and 17 ordered SQL migrations (`001`–`017`) + `runner.py`.
+- `etl/`: Cleaning and loading pipelines, including `price_quality.py` (split/bonus & bad-candle cleanup into `price_history_clean`).
+- `features/`: Computes `technical_features`, `fundamental_features`, `market_breadth_features`, and `market_index_features`.
+- `providers/`: Adapters for Yahoo Finance, FinEdge, RBI G-Sec yields, Marketaux, Google News, NSE announcements, GDELT, and RSS feeds.
+- `orchestrator/`: `OrchestrationService` coordinates parallel agent runs and logs lineage in `orchestration_runs`.
+- `analytics/`: Market-model abnormal return (`CAR`) and relative-behaviour math (`market_model.py`).
